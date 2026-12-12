@@ -16,6 +16,7 @@
 #include <cmath> // Include trigonometry, square roots, logarithms and finite-value checks.
 #include <cstdint> // Include integer types with exact bit widths used by PCM and the binary protocol.
 #include <limits> // Include numeric bounds and IEEE-754 representation checks.
+#include <stdexcept> // Provide std::invalid_argument for testing packet validation.
 #include <vector> // Include variable-size byte frames and archive entry lists.
 
 using namespace std; // Allow the names in this namespace without repeating its prefix.

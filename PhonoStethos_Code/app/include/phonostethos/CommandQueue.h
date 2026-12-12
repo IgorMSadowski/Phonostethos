@@ -127,16 +127,9 @@ public: // The class operations callable by other code.
     bool dequeue(MainMessage& message, // Pass this next argument/value to the call or initializer above.
                  chrono::milliseconds timeout = chrono::milliseconds(10)) { // Initialize timeout to chrono::milliseconds(10)) {.
         PthreadLock lock(mutex_); // Lock this shared object until the local scope ends, including an early return.
-        const auto deadline = waitDeadline(timeout.count()); // One absolute deadline for this receive.
+        const auto deadline = waitDeadline(timeout.count()); // Keep one deadline for this millisecond timeout.
         while (!closed_ && queue_.empty()) { // Sleep only while there is no item and no close request.
-            /* API: pthread_cond_timedwait
-             * Documentation: https://man7.org/linux/man-pages/man3/pthread_cond_timedwait.3p.html
-             * Sleep until signalled or until an absolute timespec deadline. The mutex must already be held. The call releases it while sleeping and reacquires it before returning. Recheck the predicate after waking.
-             */
-            const int result = pthread_cond_timedwait( // Release the held mutex while sleeping, then reacquire it before checking the predicate again.
-                &available_, &mutex_, &deadline); // Complete the call above with these remaining arguments.
-            if (result == ETIMEDOUT) return false; // No item taken; Main can check other work.
-            checkPthread(result); // Handle unexpected pthread errors before using shared data.
+            if (!waitUntil(available_, mutex_, deadline)) return false; // Stop waiting when the time runs out.
         } // End this block, declaration or argument list.
         if (queue_.empty()) return false; // Closed and empty: there is no message to give Main.
         message = move(queue_.front()); // Give the oldest message to the caller.

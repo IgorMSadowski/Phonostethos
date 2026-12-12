@@ -19,7 +19,6 @@
 #include <filesystem> // Include storage paths, directory scans and file metadata operations.
 #include <string> // Include owned filenames, device paths and diagnostic text.
 #include <sys/stat.h> // Include file type/identity metadata and permission bits.
-#include <time.h> // Include timespec, monotonic clocks and timed sleeps.
 
 using namespace std; // Allow the names in this namespace without repeating its prefix.
 
@@ -64,15 +63,16 @@ struct ArchiveIdentity { // Group the related fields in one plain data record.
     dev_t device = 0; // Initialize device to 0.
     ino_t inode = 0; // Initialize inode to 0.
     off_t size = 0; // Initialize size to 0.
-    timespec modified{}; // Declare modified for this operation.
+    std::int64_t modified_seconds = 0; // Whole seconds of the file modification timestamp.
+    long modified_nanoseconds = 0; // Keep full precision when checking for a replaced file.
 }; // End this block, declaration or argument list.
 
 inline bool same_file(const ArchiveIdentity& identity, // Pass this next argument/value to the call or initializer above.
                       const struct stat& metadata) { // Finish the parameters/condition and enter the block below.
     return S_ISREG(metadata.st_mode) && identity.device == metadata.st_dev && // Return S_ISREG(metadata.st_mode) && identity.device == metadata.st_dev && to the caller.
            identity.inode == metadata.st_ino && identity.size == metadata.st_size && // Continue checking the file/state comparison; no value is assigned here.
-           identity.modified.tv_sec == metadata.st_mtim.tv_sec && // Continue checking the file/state comparison; no value is assigned here.
-           identity.modified.tv_nsec == metadata.st_mtim.tv_nsec; // Continue checking the file/state comparison; no value is assigned here.
+           identity.modified_seconds == metadata.st_mtim.tv_sec && // Continue checking the file/state comparison; no value is assigned here.
+           identity.modified_nanoseconds == metadata.st_mtim.tv_nsec; // Continue checking the file/state comparison; no value is assigned here.
 } // End this block, declaration or argument list.
 
 }  // namespace phono_app

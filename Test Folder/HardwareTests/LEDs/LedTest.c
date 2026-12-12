@@ -23,7 +23,7 @@
 #include <stdint.h> // Include fixed-width PCM and protocol integer types.
 #include <stdio.h> // Include printf/fprintf/puts console diagnostics.
 #include <string.h> // Include memory/string copying, comparisons and strerror diagnostics.
-#include <time.h> // Include timespec, monotonic clocks and timed sleeps.
+#include "phonostethos/ThreadSupport.h" // Provide the delay between LED masks in milliseconds.
 
 static volatile sig_atomic_t interrupted = 0; // Complete this expression or declaration.
 static void stop_test(int) { interrupted = 1; } // Continue the expression or parameter list from the preceding line.
@@ -64,12 +64,7 @@ int main(int argc, char** argv) { // Run this standalone test and return success
             success = false; // Set success to false.
             break; // Leave the current loop or switch branch.
         } // End this block, declaration or argument list.
-        struct timespec pause = {1, 0}; // Group the related fields in one plain data record.
-        /* API: nanosleep
-         * Documentation: https://man7.org/linux/man-pages/man2/nanosleep.2.html
-         * Sleep for the relative timespec interval instead of spinning while idle. A signal may interrupt the sleep before the whole interval has elapsed.
-         */
-        while (nanosleep(&pause, &pause) != 0 && !interrupted) {} // Repeat this block while its condition remains true; recheck shared state on each pass.
+        sleepMilliseconds(1000); // Show this mask for one second or until the stop signal.
     } // End this block, declaration or argument list.
     uint8_t off = 0; // Initialize off to 0.
     if (write(fd, &off, 1) != 1) success = false; // Test the condition write(fd, &off, 1) != 1. If true, set success to false.

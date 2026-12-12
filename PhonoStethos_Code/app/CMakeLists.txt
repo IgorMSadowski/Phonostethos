@@ -8,6 +8,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(PHONO_BUILD_SERVER "Build the Raspberry Pi hardware server" ON)
 
 find_package(Threads REQUIRED)
+
+# Compile the common pthread helpers once and link them into the server and tests.
+add_library(thread-support STATIC src/ThreadSupport.cpp)
+target_include_directories(thread-support PUBLIC include)
+target_link_libraries(thread-support PUBLIC Threads::Threads)
+target_compile_options(thread-support PRIVATE -Wall -Wextra -Wpedantic)
+
+# Share the C++ wire implementation between the server and its protocol test.
+add_library(phonostethos-protocol STATIC src/protocol.cpp)
+target_include_directories(phonostethos-protocol PUBLIC include)
+target_compile_options(phonostethos-protocol PRIVATE -Wall -Wextra -Wpedantic)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(band-pass-filter-test tests/band_pass_filter_test.cpp)
@@ -16,19 +28,19 @@ if(BUILD_TESTING)
     add_test(NAME band-pass-filter-test COMMAND band-pass-filter-test)
 
     add_executable(protocol-test tests/protocol_test.cpp)
-    target_include_directories(protocol-test PRIVATE include)
+    target_link_libraries(protocol-test PRIVATE phonostethos-protocol)
     target_compile_options(protocol-test PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME protocol-test COMMAND protocol-test)
 
     add_executable(architecture-test tests/architecture_test.cpp)
     target_include_directories(architecture-test PRIVATE include)
     target_compile_options(architecture-test PRIVATE -Wall -Wextra -Wpedantic)
-    target_link_libraries(architecture-test PRIVATE Threads::Threads)
+    target_link_libraries(architecture-test PRIVATE thread-support)
     add_test(NAME architecture-test COMMAND architecture-test)
 
     add_executable(pthread-sync-test tests/pthread_sync_test.cpp)
     target_include_directories(pthread-sync-test PRIVATE include)
-    target_link_libraries(pthread-sync-test PRIVATE Threads::Threads)
+    target_link_libraries(pthread-sync-test PRIVATE thread-support)
     add_test(NAME pthread-sync-test COMMAND pthread-sync-test)
 endif()
 
@@ -50,7 +62,8 @@ if(PHONO_BUILD_SERVER)
     )
     target_include_directories(phonostethos-server PRIVATE include)
     target_link_libraries(phonostethos-server PRIVATE
-        Threads::Threads
+        thread-support
+        phonostethos-protocol
         PkgConfig::ALSA
         PkgConfig::FFTW3F
         PkgConfig::SNDFILE
@@ -62,7 +75,7 @@ if(PHONO_BUILD_SERVER)
         add_executable(runtime-test tests/runtime_test.cpp
             src/DspProcessor.cpp src/FileIoManager.cpp src/LedDriver.cpp)
         target_include_directories(runtime-test PRIVATE include)
-        target_link_libraries(runtime-test PRIVATE Threads::Threads
+        target_link_libraries(runtime-test PRIVATE thread-support
             PkgConfig::FFTW3F PkgConfig::SNDFILE)
         add_test(NAME runtime-test COMMAND runtime-test)
         # Headless end-to-end check using ALSA null and temporary storage/LED files.

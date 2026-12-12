@@ -409,12 +409,12 @@ void AudioEngine::run() { // Main processing loop for the audio worker thread
             dsp_.applyBandpass(floating_input.data(), filtered.data(), // Apply mode-specific bandpass filter
                               static_cast<int>(count), static_cast<FilterMode>(mode)); // Pass sample count and mode
         } else { // Capture is suspended and playback is inactive
-            const timespec pause{0, 1000000L}; // Sleep duration of 1 ms (1,000,000 ns)
-            /* API: nanosleep
-             * Documentation: https://man7.org/linux/man-pages/man2/nanosleep.2.html
-             * Sleep for the relative timespec interval instead of spinning while idle. A signal may interrupt the sleep before the whole interval has elapsed.
+            /* Timing helper: sleepMilliseconds(1)
+             * Pause for 1 ms while capture is suspended.
+             * ThreadSupport uses nanosleep inside this helper.
+             * An interrupt can shorten the pause; then the loop rechecks its state.
              */
-            nanosleep(&pause, nullptr); // Yield CPU briefly while idle
+            sleepMilliseconds(1); // Yield for 1 ms while capture is suspended.
             continue; // Continue to next loop iteration
         } // End this block, declaration or argument list.
 

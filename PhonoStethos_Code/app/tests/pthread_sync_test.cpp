@@ -24,7 +24,7 @@
 #include <array> // Include fixed-size sample and byte arrays whose capacity is known at compile time.
 #include <cassert> // Include assertions that stop a test when an expected result is false.
 #include <pthread.h> // Include POSIX thread creation, mutexes and condition-variable APIs.
-#include <time.h> // Include timespec, monotonic clocks and timed sleeps.
+#include "phonostethos/ThreadSupport.h" // Provide the test worker sleep in milliseconds.
 
 using namespace phono_app; // Allow the names in this namespace without repeating its prefix.
 
@@ -41,12 +41,7 @@ void* produce(void* context) { // Finish the parameters/condition and enter the 
         std::array<int16_t, 15> samples{}; // Complete this expression or declaration.
         for (int i = 0; i < 15; ++i) samples[i] = block * 15 + i; // Visit the specified items/indexes in order.
         while (!transfer.buffer.push(samples.data(), samples.size())) { // Repeat this block while its condition remains true; recheck shared state on each pass.
-            const timespec pause{0, 100000}; // Declare pause for this operation.
-            /* API: nanosleep
-             * Documentation: https://man7.org/linux/man-pages/man2/nanosleep.2.html
-             * Sleep for the relative timespec interval instead of spinning while idle. A signal may interrupt the sleep before the whole interval has elapsed.
-             */
-            nanosleep(&pause, nullptr); // Call nanosleep with the arguments shown here.
+            sleepMilliseconds(0.1); // Let the consumer free buffer space.
         } // End this block, declaration or argument list.
     } // End this block, declaration or argument list.
     transfer.buffer.stop_producing(); // Close this sample buffer's production gate while preserving accepted samples for draining.

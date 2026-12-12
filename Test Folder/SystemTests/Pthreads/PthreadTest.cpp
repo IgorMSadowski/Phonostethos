@@ -23,7 +23,7 @@
 #include <cstdio> // Include C-style file/console formatting used by this file.
 #include <cstring> // Include byte copying/comparison and readable system-error strings.
 #include <pthread.h> // Include POSIX thread creation, mutexes and condition-variable APIs.
-#include <time.h> // Include timespec, monotonic clocks and timed sleeps.
+#include "phonostethos/ThreadSupport.h" // Provide the test worker sleep in milliseconds.
 
 using namespace phono_app; // Allow the names in this namespace without repeating its prefix.
 
@@ -40,12 +40,7 @@ static void* produce(void* context) { // Finish the parameters/condition and ent
         for (int i = 0; i < 512; i++) block[i] = number * 512 + i; // Visit the specified items/indexes in order.
         while (!transfer->buffer.push(block, 512)) { // Repeat this block while its condition remains true; recheck shared state on each pass.
             if (transfer->failed.load()) return nullptr; // Test the condition transfer->failed.load(). If true, return nullptr to the caller.
-            const timespec pause{0, 1000000}; // Declare pause for this operation.
-            /* API: nanosleep
-             * Documentation: https://man7.org/linux/man-pages/man2/nanosleep.2.html
-             * Sleep for the relative timespec interval instead of spinning while idle. A signal may interrupt the sleep before the whole interval has elapsed.
-             */
-            nanosleep(&pause, nullptr); // Let the consumer free buffer space.
+            sleepMilliseconds(1); // Let the consumer free buffer space.
         } // End this block, declaration or argument list.
     } // End this block, declaration or argument list.
     transfer->buffer.stop_producing(); // EOF: consumer drains already accepted samples.

@@ -88,18 +88,11 @@ public: // The class operations callable by other code.
     size_t pop(int16_t* destination, size_t maximum_length, // Pass this next argument/value to the call or initializer above.
                chrono::milliseconds timeout = chrono::milliseconds(10)) { // Initialize timeout to chrono::milliseconds(10)) {.
         PthreadLock lock(mutex_); // Lock this shared object until the local scope ends, including an early return.
-        const auto deadline = waitDeadline(timeout.count()); // Initialize deadline to waitDeadline(timeout.count()).
+        const auto deadline = waitDeadline(timeout.count()); // Keep one deadline for this millisecond timeout.
         // Waiting releases mutex_; it is locked again before the call returns.
         // Always recheck: a wake-up alone does not mean samples are available.
         while (count_ == 0 && !stopped_) { // Repeat this block while its condition remains true; recheck shared state on each pass.
-            /* API: pthread_cond_timedwait
-             * Documentation: https://man7.org/linux/man-pages/man3/pthread_cond_timedwait.3p.html
-             * Sleep until signalled or until an absolute timespec deadline. The mutex must already be held. The call releases it while sleeping and reacquires it before returning. Recheck the predicate after waking.
-             */
-            const int result = pthread_cond_timedwait( // Release the held mutex while sleeping, then reacquire it before checking the predicate again.
-                &data_available_, &mutex_, &deadline); // Complete the call above with these remaining arguments.
-            if (result == ETIMEDOUT) break; // Test the condition result == ETIMEDOUT. If true, leave the current loop or switch branch.
-            checkPthread(result); // Handle pthread error numbers directly instead of reading errno.
+            if (!waitUntil(data_available_, mutex_, deadline)) break; // Stop waiting when the time runs out.
         } // End this block, declaration or argument list.
         const auto length = min(maximum_length, count_); // Take only what is present and fits the destination.
         for (size_t i = 0; i < length; ++i) { // Visit the specified items/indexes in order.

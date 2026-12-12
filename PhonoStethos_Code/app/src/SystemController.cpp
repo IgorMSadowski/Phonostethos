@@ -920,8 +920,8 @@ void SystemController::handle_archive_result(const MainMessage& message) { // Up
                 old->second.device == identity.device && // Continue checking the file/state comparison; no value is assigned here.
                 old->second.inode == identity.inode && // Continue checking the file/state comparison; no value is assigned here.
                 old->second.size == identity.size && // Continue checking the file/state comparison; no value is assigned here.
-                old->second.modified.tv_sec == identity.modified.tv_sec && // Continue checking the file/state comparison; no value is assigned here.
-                old->second.modified.tv_nsec == identity.modified.tv_nsec; // Continue checking the file/state comparison; no value is assigned here.
+                old->second.modified_seconds == identity.modified_seconds && // Continue checking the file/state comparison; no value is assigned here.
+                old->second.modified_nanoseconds == identity.modified_nanoseconds; // Continue checking the file/state comparison; no value is assigned here.
         } // End this block, declaration or argument list.
         uint32_t id = 0; // Initialize id to 0.
         if (unchanged) { // Test the condition unchanged.

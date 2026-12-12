@@ -1,6 +1,6 @@
 # Same cross-compilation style as DeviceDrivers/DD_AlsaTest/Makefile.
 TARGET := PthreadTest
-SRC := PthreadTest.cpp
+SRC := PthreadTest.cpp ../../../PhonoStethos_Code/app/src/ThreadSupport.cpp
 BUILDROOT_DIR ?= /home/igor/buildroot/buildroot-2026.08
 CROSS_COMPILE ?= $(BUILDROOT_DIR)/output/host/bin/aarch64-linux-
 COMPILER := $(CROSS_COMPILE)g++

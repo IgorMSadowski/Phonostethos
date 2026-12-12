@@ -55,7 +55,6 @@
 
 
 #include "phonostethos/FileIoManager.h" // Include the FileIoManager class/types used here; implements th_FileIO: WAV recording/playback, archive management and FAT32 USB storage operations.
-
 #include "phonostethos/protocol.h" // Include the protocol class/types used here; defines and validates the client/server binary protocol.
 
 #include <algorithm> // Include min/max, copying, sorting and other standard algorithms used in this file.
@@ -70,19 +69,20 @@
 #include <sstream> // Include parse the fields of a mount-info record.
 #include <sys/mount.h> // Include filesystem mount and unmount calls used only by FileIO.
 #include <sys/stat.h> // Include file type/identity metadata and permission bits.
+#include <type_traits> // Verify that transferring a mailbox request cannot throw.
 #include <unistd.h> // Include POSIX descriptor read/write/close and synchronization calls.
 #include <utility> // Include move owned payloads into queues without copying their contents.
 
 using namespace std; // Allow the names in this namespace without repeating its prefix.
 
 namespace phono_app { // Keep these declarations in the project namespace and avoid global name collisions.
-namespace {
-string unescape_mount_path(string path); // Defined with the helpers below.
-string mounted_source(const filesystem::path& path); // Defined with the helpers below.
-}
+// Look up the device mounted on the storage folder, including mounts made before startup.
+// The definition stays beside storage_ready() with the other filesystem helpers.
+static string mounted_source(const filesystem::path& path);
 
+static_assert(std::is_nothrow_move_assignable_v<FileIoManager::Request>,
+              "A mailbox request must move without throwing while the mutex is held.");
 // ==================== OBJECT SETUP ====================
-
 FileIoManager::FileIoManager( // Begin this function/widget call; its arguments follow below.
     const Options& options, CommandQueue& messages, // Declare options for this operation.
     CircularBuffer& recording, // Declare recording for this operation.
@@ -328,13 +328,13 @@ bool FileIoManager::start() { // Create this worker pthread once and retain its 
 } // End this function or local scope.
 
 void FileIoManager::stop() { // Request teardown and join workers before destroying their shared resources.
-    { // Begin this local scope; scoped locks release when it ends.
-        PthreadLock lock(mailbox_mutex_); // Lock this shared object until the local scope ends, including an early return.
-        if (stopping_) { // Test the condition stopping_.
-            return; // Leave this function; any local scoped locks are released.
-        } // End this block, declaration or argument list.
-        stopping_ = true; // Set stopping to true.
-    } // End this block, declaration or argument list.
+    checkPthread(pthread_mutex_lock(&mailbox_mutex_)); // Protect the stop flag.
+    const bool already_stopping = stopping_; // Remember whether another call has requested stop.
+    stopping_ = true; // Publish the stop request while the mailbox is locked.
+    checkPthread(pthread_mutex_unlock(&mailbox_mutex_)); // Release before returning or joining.
+    if (already_stopping) {
+        return; // The first stop call handles the wake-up and join.
+    }
     recording_.stop_producing(); // Close this sample buffer's production gate while preserving accepted samples for draining.
     playback_.stop_producing(); // Close this sample buffer's production gate while preserving accepted samples for draining.
     /* API: pthread_cond_broadcast
@@ -355,15 +355,15 @@ void FileIoManager::stop() { // Request teardown and join workers before destroy
 // Publish one request under the mailbox mutex; file I/O happens after unlocking.
 // CONTROL: Main deposits one request here. run() takes it and calls process_request().
 bool FileIoManager::request(Request request) { // Put one control record into the worker mailbox if its slot is free.
-    { // Begin this local scope; scoped locks release when it ends.
-        PthreadLock lock(mailbox_mutex_); // Main owns the slot/flag lock until this block ends.
-        if (stopping_ || has_mailbox_request_) { // Refuse stopping/full; never overwrite an unread request.
-            return false; // Unlock through PthreadLock; the caller must handle rejection.
-        } // End this block, declaration or argument list.
-        // MAILBOX SEND (Main): copy the record while the mutex protects the slot.
-        mailbox_ = request; // Set mailbox to request.
-        has_mailbox_request_ = true; // Publish that this slot contains a request.
-    } // End this block, declaration or argument list.
+    checkPthread(pthread_mutex_lock(&mailbox_mutex_)); // Protect the request and its occupied flag.
+    const bool accepted = !stopping_ && !has_mailbox_request_; // Leave a pending request untouched.
+    if (accepted) {
+        mailbox_ = std::move(request); // Transfer the caller's local copy without allocating.
+        has_mailbox_request_ = true; // Mark the slot occupied.
+    }
+    checkPthread(pthread_mutex_unlock(&mailbox_mutex_)); // Both accepted and rejected paths unlock here.
+    if (!accepted) return false; // Refuse the request after releasing the mutex.
+
     /* API: pthread_cond_signal
      * Documentation: https://man7.org/linux/man-pages/man7/pthreads.7.html
      * Wake one thread waiting on this condition variable. Change the protected condition under its mutex first. The signal itself does not store data.
@@ -472,28 +472,28 @@ void FileIoManager::set_file_thread_policy() { // Request CPU 2 affinity and SCH
     } // End this block, declaration or argument list.
 } // End this function or local scope.
 
-// MAILBOX RECEIVE: FileIO may wait when idle, then takes a request outside its I/O work.
-// Return 1 = request copied, 0 = continue normal work, -1 = stop this worker.
-int FileIoManager::take_request(Request& request) { // Copy a mailbox request locally and free its slot under the mailbox mutex.
-    PthreadLock lock(mailbox_mutex_); // Protect the shared record, occupied flag and stop state.
-    const auto deadline = waitDeadline(10); // Absolute deadline for this idle wait.
-    while (!stopping_ && !has_mailbox_request_ && // Repeat this block while its condition remains true; recheck shared state on each pass.
-           !recording_active_ && (!playback_active_ || playback_.isFull())) { // Finish the parameters/condition and enter the block below.
-        // API: pthread_cond_timedwait releases this mutex while sleeping and
-        // reacquires it on return. Recheck the conditions after every wake-up.
-        const int result = pthread_cond_timedwait( // Release the held mutex while sleeping, then reacquire it before checking the predicate again.
-            &mailbox_ready_, &mailbox_mutex_, &deadline); // Complete the call above with these remaining arguments.
-        if (result == ETIMEDOUT) break; // End the idle wait and let the worker loop recheck work.
-        checkPthread(result);           // Other pthread errors must not be ignored.
-    } // End this block, declaration or argument list.
-    if (has_mailbox_request_) {         // A mailbox request takes precedence over stopping.
-        request = mailbox_;            // Copy the shared request into the local output record.
-        has_mailbox_request_ = false;  // Make the shared slot available to Main again.
-        return 1;                      // Unlock automatically before processing the request.
-    } // End this block, declaration or argument list.
-    if (stopping_) return -1;           // No queued request remains; tell run() to finish.
-    return 0;                          // No request; continue recording/playback work unlocked.
-} // End this function or local scope.
+// MAILBOX RECEIVE: Check for control work before servicing the audio buffers.
+// Return 1 for a copied request, 0 to continue normal work, or -1 to stop.
+int FileIoManager::take_request(Request& request) {
+    checkPthread(pthread_mutex_lock(&mailbox_mutex_)); // Protect the request and its flags.
+    const auto deadline = waitDeadline(10); // Save "now + 10 ms" once, before waiting.
+    while (!stopping_ && !has_mailbox_request_ && // Wait only if there is no stop or control request.
+           !recording_active_ && (!playback_active_ || playback_.isFull())) { // Skip waiting if audio needs work.
+        // waitUntil() releases the mutex while waiting and reacquires it before returning.
+        // Reuse the same deadline after each wake-up: after 3 ms, about 7 ms remain.
+        if (!waitUntil(mailbox_ready_, mailbox_mutex_, deadline)) break; // Deadline expired.
+    }
+    int result = 0; // Default: no request, so the worker continues its normal work.
+    if (has_mailbox_request_) { // A posted request still takes precedence over stopping.
+        request = std::move(mailbox_); // Transfer the record to the worker before unlocking.
+        has_mailbox_request_ = false; // Make the slot available to Main again.
+        result = 1; // run() can process the request after the unlock.
+    } else if (stopping_) {
+        result = -1; // No request remains and the worker should finish.
+    }
+    checkPthread(pthread_mutex_unlock(&mailbox_mutex_)); // Every result uses this unlock.
+    return result;
+}
 
 // Dispatch control independently of recording data: LIST/EJECT also work while idle.
 // FLOWCHART: "Check/process pending FileIO control request" dispatches here.
@@ -653,7 +653,7 @@ void FileIoManager::list_archive(const Request& request) { // Scan files and att
             const auto path = options_.storage / filename; // Initialize path to options_.storage / filename.
             if (::lstat(path.c_str(), &metadata) == 0 && S_ISREG(metadata.st_mode)) { // Test the condition ::lstat(path.c_str(), &metadata) == 0 && S_ISREG(metadata.st_mode).
                 message.archive.push_back({filename, metadata.st_dev, metadata.st_ino, // Append the owned item at the back of this container.
-                                           metadata.st_size, metadata.st_mtim}); // Complete the call above with these remaining arguments.
+                                           metadata.st_size, metadata.st_mtim.tv_sec, metadata.st_mtim.tv_nsec}); // Keep the full modification timestamp.
             } // End this block, declaration or argument list.
         } // End this block, declaration or argument list.
     } // End this block, declaration or argument list.
@@ -917,93 +917,47 @@ bool FileIoManager::storage_available() const { // Check whether the configured 
     return !storage_removed_ && storage_ready(options_); // Return !storage_removed_ && storage_ready(options_) to the caller.
 } // End this function or local scope.
 
-namespace { // Keep these declarations in the project namespace and avoid global name collisions.
-string unescape_mount_path(string path) { // Decode Linux mountinfo escape sequences in a pathname.
-    // /proc/mountinfo escapes spaces, tabs, newlines and backslashes.
-    const char* codes[4] = {"\\040", "\\011", "\\012", "\\134"}; // Initialize codes to {"\\040", "\\011", "\\012", "\\134"}.
-    const char characters[4] = {' ', '\t', '\n', '\\'}; // Initialize characters to {' ', '\t', '\n', '\\'}.
-    for (int index = 0; index < 4; index++) { // Visit the specified items/indexes in order.
-        size_t position = path.find(codes[index]); // Initialize position to path.find(codes[index]).
-        while (position != string::npos) { // Repeat this block while its condition remains true; recheck shared state on each pass.
-            path.replace(position, 4, 1, characters[index]); // Call path.replace with the arguments shown here.
-            position = path.find(codes[index], position + 1); // Set position to path.find(codes[index], position + 1).
-        } // End this block, declaration or argument list.
-    } // End this block, declaration or argument list.
-    return path; // Return path to the caller.
-} // End this block, declaration or argument list.
+static string mounted_source(const filesystem::path& path) {
+    error_code error; // Let a missing or inaccessible mount path fail the lookup.
+    const auto canonical_path = filesystem::canonical(path, error); // Resolve any symlinks in the configured path.
+    if (error) return {};
 
-string mounted_source(const filesystem::path& path) { // Read mountinfo to identify the device behind the storage mount point.
-    error_code error; // Declare error for this operation.
-    const auto canonical_path = filesystem::canonical(path, error); // Initialize canonical path to filesystem::canonical(path, error).
-    if (error) { // Test the condition error.
-        return {}; // Return {} to the caller.
-    } // End this block, declaration or argument list.
-    ifstream mounts("/proc/self/mountinfo"); // Complete the call above with these remaining arguments.
-    if (!mounts) { // Test the condition !mounts.
-        return {}; // Return {} to the caller.
-    } // End this block, declaration or argument list.
-    string line; // Declare line for this operation.
-    while (getline(mounts, line)) { // Repeat this block while its condition remains true; recheck shared state on each pass.
-        istringstream fields(line); // Complete the call above with these remaining arguments.
-        string field; // Declare field for this operation.
-        bool valid_line = true; // Initialize valid line to true.
-        for (int index = 0; index < 5; ++index) { // Visit the specified items/indexes in order.
-            if (!(fields >> field)) { // Test the condition !(fields >> field).
-                valid_line = false; // Set valid line to false.
-                break; // Leave the current loop or switch branch.
-            } // End this block, declaration or argument list.
-        } // End this block, declaration or argument list.
-        if (!valid_line || // Test the condition !valid_line ||.
-            unescape_mount_path(field) != canonical_path.string()) { // Decode Linux mountinfo escape sequences in a pathname.
-            continue; // Skip the rest of this pass and check the next loop iteration.
-        } // End this block, declaration or argument list.
-        while (fields >> field && field != "-") {} // Repeat this block while its condition remains true; recheck shared state on each pass.
-        string filesystem_type; // Declare filesystem type for this operation.
-        string source; // Declare source for this operation.
-        if (fields >> filesystem_type >> source) { // Test the condition fields >> filesystem_type >> source.
-            return source; // Return source to the caller.
-        } // End this block, declaration or argument list.
-    } // End this block, declaration or argument list.
-    return {}; // Return {} to the caller.
-} // End this block, declaration or argument list.
-}  // namespace
+    // Linux escapes these four characters in mountinfo paths. Encode our path once
+    // so the comparison uses the same spelling as the file, even for paths with spaces.
+    string target;
+    for (const char character : canonical_path.native()) {
+        switch (character) {
+            case ' ':  target += "\\040"; break;
+            case '\t': target += "\\011"; break;
+            case '\n': target += "\\012"; break;
+            case '\\': target += "\\134"; break;
+            default:   target += character; break;
+        }
+    }
 
-bool storage_ready(const Options& options) { // Check the mount/path requirement, including the explicit host-test override.
-    error_code error; // Declare error for this operation.
-    if (!filesystem::is_directory(options.storage, error) || error) { // Test the condition !filesystem::is_directory(options.storage, error) || error.
-        return false; // Report failure or no available item to the caller.
-    } // End this block, declaration or argument list.
-    if (!options.require_mounted_storage) { // Test the condition !options.require_mounted_storage.
-        return true; // Report success, readiness or an available result to the caller.
-    } // End this block, declaration or argument list.
+    ifstream mounts("/proc/self/mountinfo"); // Linux lists the mounts visible to this process.
+    for (string line; getline(mounts, line);) {
+        istringstream fields(line); // Read one mount entry at a time.
+        string mount_id, parent_id, device_number, root, mount_point; // Mount point is the fifth field.
+        if (!(fields >> mount_id >> parent_id >> device_number >> root >> mount_point)
+            || mount_point != target) continue; // Skip mounts on other folders.
 
-    const auto storage_path = filesystem::canonical(options.storage, error); // Initialize storage path to filesystem::canonical(options.storage, error).
-    if (error) { // Test the condition error.
-        return false; // Report failure or no available item to the caller.
-    } // End this block, declaration or argument list.
-    ifstream mounts("/proc/self/mountinfo"); // Complete the call above with these remaining arguments.
-    if (!mounts) { // Test the condition !mounts.
-        return false; // Report failure or no available item to the caller.
-    } // End this block, declaration or argument list.
+        string field; // Optional mount fields end at a standalone '-'.
+        while (fields >> field && field != "-") {}
+        if (field != "-") continue; // A complete entry has a separator.
 
-    string line; // Declare line for this operation.
-    while (getline(mounts, line)) { // Repeat this block while its condition remains true; recheck shared state on each pass.
-        istringstream fields(line); // Complete the call above with these remaining arguments.
-        string field; // Declare field for this operation.
-        bool valid_line = true; // Initialize valid line to true.
-        for (int index = 0; index < 5; ++index) { // Visit the specified items/indexes in order.
-            if (!(fields >> field)) { // Test the condition !(fields >> field).
-                valid_line = false; // Set valid line to false.
-                break; // Leave the current loop or switch branch.
-            } // End this block, declaration or argument list.
-        } // End this block, declaration or argument list.
-        if (valid_line && // Test the condition valid_line &&.
-            unescape_mount_path(field) == storage_path.string()) { // Decode Linux mountinfo escape sequences in a pathname.
-            return true; // Report success, readiness or an available result to the caller.
-        } // End this block, declaration or argument list.
-    } // End this block, declaration or argument list.
-    return false; // Report failure or no available item to the caller.
-} // End this block, declaration or argument list.
+        string filesystem_type, source; // After '-', Linux gives the type and source device.
+        if (fields >> filesystem_type >> source) return source; // Example: vfat /dev/sda1.
+    }
+    return {}; // No mount was found for this exact path.
+}
+
+bool storage_ready(const Options& options) {
+    error_code error; // A real directory is required in both test and production.
+    if (!filesystem::is_directory(options.storage, error) || error) return false;
+    if (!options.require_mounted_storage) return true; // Allow a temporary directory in host tests.
+    return !mounted_source(options.storage).empty(); // A folder alone is not a mounted USB volume.
+}
 
 
 }  // namespace phono_app

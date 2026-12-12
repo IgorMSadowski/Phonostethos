@@ -1,6 +1,6 @@
 # Same cross-compilation style as DeviceDrivers/DD_AlsaTest/Makefile.
 TARGET := ProtocolTest
-SRC := ProtocolTest.cpp
+SRC := ProtocolTest.cpp ../../../PhonoStethos_Code/app/src/protocol.cpp
 BUILDROOT_DIR ?= /home/igor/buildroot/buildroot-2026.08
 CROSS_COMPILE ?= $(BUILDROOT_DIR)/output/host/bin/aarch64-linux-
 COMPILER := $(CROSS_COMPILE)g++

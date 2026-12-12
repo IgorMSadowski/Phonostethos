@@ -55,7 +55,7 @@ ArchiveIdentity identity(const std::filesystem::path& path) { // Finish the para
      */
     assert(lstat(path.c_str(), &metadata) == 0); // Verify this expected result; fail the test if it is not satisfied.
     return {path.filename().string(), metadata.st_dev, metadata.st_ino, // Return {path.filename().string(), metadata.st_dev, metadata.st_ino, to the caller.
-            metadata.st_size, metadata.st_mtim}; // Complete this expression or declaration.
+            metadata.st_size, metadata.st_mtim.tv_sec, metadata.st_mtim.tv_nsec}; // Keep both parts of the file timestamp.
 } // End this block, declaration or argument list.
 } // End this block, declaration or argument list.
 

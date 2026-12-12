@@ -113,7 +113,8 @@ int main() { // Run this standalone test and return success only if its checks p
     request.identity.device = metadata.st_dev; // Set request.identity.device to metadata.st_dev.
     request.identity.inode = metadata.st_ino; // Set request.identity.inode to metadata.st_ino.
     request.identity.size = metadata.st_size; // Set request.identity.size to metadata.st_size.
-    request.identity.modified = metadata.st_mtim; // Set request.identity.modified to metadata.st_mtim.
+    request.identity.modified_seconds = metadata.st_mtim.tv_sec; // Match the whole seconds of the WAV timestamp.
+    request.identity.modified_nanoseconds = metadata.st_mtim.tv_nsec; // Match the fractional part too.
     if (!worker.request(request) || !wait_result(messages, WorkerResultCode::PLAYBACK_READY, 3)) return 1; // Test the condition !worker.request(request) || !wait_result(messages, WorkerResultCode::PLAYBACK_READY, 3). If true, return 1 to the caller.
     // FileIO pushes playback; this test consumes as AudioDSP would.
     std::vector<short> played; // Declare played for this operation.

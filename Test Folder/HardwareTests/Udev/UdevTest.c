@@ -4,7 +4,7 @@
  * CONNECTIONS: The includes below identify the real project APIs/libraries under test. Its Makefile or app/CMakeLists.txt builds this test separately from the production server. Read the neighboring README before running a hardware test.
  *
  * FUNCTIONS:
- * - monotonic_seconds(): monotonic seconds.
+ * - monotonicMilliseconds(): read the elapsed clock through ThreadSupport.
  * - list_devices(): list devices.
  * - watch_devices(): watch devices.
  * - main(): run this standalone test and return success only if its checks pass.
@@ -23,20 +23,10 @@
 #include <libudev.h> // Include Linux device enumeration and hotplug event monitoring.
 #include <poll.h> // Include bounded descriptor-readiness checks for sockets and udev.
 #include <errno.h> // Include errno and symbolic system-call error codes.
-#include <time.h> // Include timespec, monotonic clocks and timed sleeps.
+#include "phonostethos/ThreadSupport.h" // Provide the monotonic clock in milliseconds.
 #include <stdio.h> // Include printf/fprintf/puts console diagnostics.
 #include <stdlib.h> // Include process exit, allocation and numeric conversion helpers.
 #include <string.h> // Include memory/string copying, comparisons and strerror diagnostics.
-
-static double monotonic_seconds(void) { // Finish the parameters/condition and enter the block below.
-    struct timespec now; // Group the related fields in one plain data record.
-    /* API: clock_gettime
-     * Documentation: https://man7.org/linux/man-pages/man3/clock_gettime.3.html
-     * Read the selected clock into a timespec. CLOCK_MONOTONIC measures elapsed time; seconds/nanoseconds are used to form absolute wait deadlines.
-     */
-    clock_gettime(CLOCK_MONOTONIC, &now); // Call clock_gettime with the arguments shown here.
-    return now.tv_sec + now.tv_nsec / 1000000000.0; // Return now.tv_sec + now.tv_nsec / 1000000000.0 to the caller.
-} // End this block, declaration or argument list.
 
 static const char* text(const char* value) { // Finish the parameters/condition and enter the block below.
     if (value == NULL) return "unknown"; // Test the condition value == NULL. If true, return "unknown" to the caller.
@@ -120,8 +110,8 @@ static int watch_devices(struct udev* context, int seconds) { // Finish the para
     int added = 0; // Initialize added to 0.
     int removed = 0; // Initialize removed to 0.
     bool failed = false; // Initialize failed to false.
-    double deadline = monotonic_seconds() + seconds; // Initialize deadline to monotonic_seconds() + seconds.
-    while (monotonic_seconds() < deadline) { // Repeat this block while its condition remains true; recheck shared state on each pass.
+    double deadline_ms = monotonicMilliseconds() + seconds * 1000.0; // Convert the selected run time to milliseconds.
+    while (monotonicMilliseconds() < deadline_ms) { // Repeat this block while its condition remains true; recheck shared state on each pass.
         struct pollfd event = {fd, POLLIN, 0}; // Group the related fields in one plain data record.
         int ready = poll(&event, 1, 250); // Initialize ready to poll(&event, 1, 250).
         if (ready < 0) { // Test the condition ready < 0.
