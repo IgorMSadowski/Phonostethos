@@ -9,9 +9,13 @@
 
 
 
-#include "my_application.h" // Include the GTK application type implemented by my_application.cc.
+// Include the GTK application type implemented by my_application.cc.
+#include "my_application.h"
 
-int main(int argc, char** argv) { // Start the program and hand execution to the application controller or GUI framework.
-  g_autoptr(MyApplication) app = my_application_new(); // Call g_autoptr with the arguments shown here.
-  return g_application_run(G_APPLICATION(app), argc, argv); // Return g_application_run(G_APPLICATION(app), argc, argv) to the caller.
-} // End this block, declaration or argument list.
+// Start the program and hand execution to the application controller or GUI framework.
+int main(int argc, char** argv) {
+  // Call g_autoptr with the arguments shown here.
+  g_autoptr(MyApplication) app = my_application_new();
+  // Return g_application_run(G_APPLICATION(app), argc, argv) to the caller.
+  return g_application_run(G_APPLICATION(app), argc, argv);
+}

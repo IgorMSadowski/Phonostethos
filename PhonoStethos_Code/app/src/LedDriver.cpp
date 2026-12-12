@@ -19,74 +19,108 @@
 // implemented in the corresponding project headers and source files.
 
 
-#include "phonostethos/LedDriver.h" // Include the LedDriver class/types used here; wraps the LED character-device descriptor in user space.
+// Include the LedDriver class/types used here; wraps the LED character-device descriptor in user space.
+#include "phonostethos/LedDriver.h"
 
-#include <cerrno> // Include errno and named system-call error codes.
-#include <cstring> // Include byte copying/comparison and readable system-error strings.
-#include <fcntl.h> // Include descriptor open flags such as O_CLOEXEC and exclusive creation.
-#include <iostream> // Include console diagnostics and test results.
-#include <unistd.h> // Include POSIX descriptor read/write/close and synchronization calls.
+// Include errno and named system-call error codes.
+#include <cerrno>
+// Include byte copying/comparison and readable system-error strings.
+#include <cstring>
+// Include descriptor open flags such as O_CLOEXEC and exclusive creation.
+#include <fcntl.h>
+// Include console diagnostics and test results.
+#include <iostream>
+// Include POSIX descriptor read/write/close and synchronization calls.
+#include <unistd.h>
 
-using namespace std; // Allow the names in this namespace without repeating its prefix.
+// Allow the names in this namespace without repeating its prefix.
+using namespace std;
 
-namespace phono_app { // Keep these declarations in the project namespace and avoid global name collisions.
+// Keep these declarations in the project namespace and avoid global name collisions.
+namespace phono_app {
 
+// Store the configured character-device path; openDriver opens it later.
 // ==================== OBJECT SETUP ====================
 
-LedDriver::LedDriver(const std::string& path) : path_(path) {} // Store the configured character-device path; openDriver opens it later.
+LedDriver::LedDriver(const std::string& path) : path_(path) {}
 
-LedDriver::~LedDriver() { closeDriver(); } // Stop the worker and release owned resources during destruction.
+// Stop the worker and release owned resources during destruction.
+LedDriver::~LedDriver() { closeDriver(); }
 
+// Open the LED character device and report whether access succeeded.
 // ==================== MAIN METHODS - REPORT ORDER ====================
 
-bool LedDriver::openDriver() { // Open the LED character device and report whether access succeeded.
+bool LedDriver::openDriver() {
     /* API: ::open
      * Documentation: https://man7.org/linux/man-pages/man2/open.2.html
      * Open the LED character device for writing. Returns a descriptor or -1.
      * O_CLOEXEC prevents a child program from inheriting the descriptor.
      */
-    fd_ = ::open(path_.c_str(), O_WRONLY | O_CLOEXEC); // Set fd to ::open(path_.c_str(), O_WRONLY | O_CLOEXEC).
-    if (fd_ >= 0) { // Test the condition fd_ >= 0.
-        return true; // Report success, readiness or an available result to the caller.
-    } // End this block, declaration or argument list.
-    cerr << "LED driver " << path_ << ": " << strerror(errno) // Print the diagnostic or test result for the operator.
-              << '\n'; // Append this part of the diagnostic output.
-    return false; // Report failure or no available item to the caller.
-} // End this function or local scope.
+    // Set fd to ::open(path_.c_str(), O_WRONLY | O_CLOEXEC).
+    fd_ = ::open(path_.c_str(), O_WRONLY | O_CLOEXEC);
+    // Test the condition fd_ >= 0.
+    if (fd_ >= 0) {
+        // Report success, readiness or an available result to the caller.
+        return true;
+    }
+    // Print the diagnostic or test result for the operator.
+    cerr << "LED driver " << path_ << ": " << strerror(errno)
+              << '\n';
+    // Report failure or no available item to the caller.
+    return false;
+}
 
-void LedDriver::closeDriver() { // Turn the LEDs off and release the user-space device descriptor.
-    if (fd_ >= 0) { // Test the condition fd_ >= 0.
-        (void)writeByte(0); // Call  with the arguments shown here.
+// Turn the LEDs off and release the user-space device descriptor.
+void LedDriver::closeDriver() {
+    // Test the condition fd_ >= 0.
+    if (fd_ >= 0) {
+        // Call  with the arguments shown here.
+        (void)writeByte(0);
         /* API: ::close
          * Documentation: https://man7.org/linux/man-pages/man2/close.2.html
          * Release a descriptor after its owner has finished using it. Set the stored descriptor to -1 so it cannot be reused accidentally.
          */
-        ::close(fd_); // Release this POSIX descriptor; the owner resets its stored descriptor to -1.
-        fd_ = -1; // Set fd to -1.
-    } // End this block, declaration or argument list.
-} // End this function or local scope.
+        // Release this POSIX descriptor; the owner resets its stored descriptor to -1.
+        ::close(fd_);
+        // Set fd to -1.
+        fd_ = -1;
+    }
+}
 
-bool LedDriver::writeByte(std::uint8_t mask) { // Send one complete four-bit LED mask and check the returned byte count.
-    if (fd_ < 0) { // Test the condition fd_ < 0.
-        return false; // Report failure or no available item to the caller.
-    } // End this block, declaration or argument list.
+// Send one complete four-bit LED mask and check the returned byte count.
+bool LedDriver::writeByte(std::uint8_t mask) {
+    // Test the condition fd_ < 0.
+    if (fd_ < 0) {
+        // Report failure or no available item to the caller.
+        return false;
+    }
     /* API: ::write
      * Documentation: https://man7.org/linux/man-pages/man2/write.2.html
      * Copy the requested bytes to the open descriptor. Check the returned count. For the LED device, write exactly one mask byte.
      */
-    const auto count = ::write(fd_, &mask, sizeof(mask)); // Initialize count to ::write(fd_, &mask, sizeof(mask)).
-    if (count != static_cast<ssize_t>(sizeof(mask))) { // Test the condition count != static_cast<ssize_t>(sizeof(mask)).
-        cerr << "write " << path_ << ": "; // Print the diagnostic or test result for the operator.
-        if (count < 0) { // Test the condition count < 0.
-            cerr << strerror(errno); // Print the diagnostic or test result for the operator.
-        } else { // Follow the alternative path when the previous condition is false.
-            cerr << "short write"; // Print the diagnostic or test result for the operator.
-        } // End this block, declaration or argument list.
-        cerr << '\n'; // Print the diagnostic or test result for the operator.
-        return false; // Report failure or no available item to the caller.
-    } // End this block, declaration or argument list.
-    return true; // Report success, readiness or an available result to the caller.
-} // End this function or local scope.
+    // Initialize count to ::write(fd_, &mask, sizeof(mask)).
+    const auto count = ::write(fd_, &mask, sizeof(mask));
+    // Test the condition count != static_cast<ssize_t>(sizeof(mask)).
+    if (count != static_cast<ssize_t>(sizeof(mask))) {
+        // Print the diagnostic or test result for the operator.
+        cerr << "write " << path_ << ": ";
+        // Test the condition count < 0.
+        if (count < 0) {
+            // Print the diagnostic or test result for the operator.
+            cerr << strerror(errno);
+        // Follow the alternative path when the previous condition is false.
+        } else {
+            // Print the diagnostic or test result for the operator.
+            cerr << "short write";
+        }
+        // Print the diagnostic or test result for the operator.
+        cerr << '\n';
+        // Report failure or no available item to the caller.
+        return false;
+    }
+    // Report success, readiness or an available result to the caller.
+    return true;
+}
 
 
-}  // namespace phono_app
+}

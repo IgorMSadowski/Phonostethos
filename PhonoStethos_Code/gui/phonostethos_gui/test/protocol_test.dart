@@ -17,109 +17,156 @@
 // implemented in the corresponding project headers and source files.
 
 
-import 'dart:typed_data'; // Import byte arrays and explicit big-endian integer/float access.
+// Import byte arrays and explicit big-endian integer/float access.
+import 'dart:typed_data';
 
-import 'package:flutter_test/flutter_test.dart'; // Import Flutter test assertions and test registration.
-import 'package:phonostethos/protocol.dart'; // Import the matching command encoder, frame decoder and message records.
+// Import Flutter test assertions and test registration.
+import 'package:flutter_test/flutter_test.dart';
+// Import the matching command encoder, frame decoder and message records.
+import 'package:phonostethos/protocol.dart';
 
-void main() { // Start the program and hand execution to the application controller or GUI framework.
-  test('commands use five bytes and big-endian values', () { // Call test with the arguments shown here.
-    expect(encodeCommand(Command.setGain, 2), <int>[2, 0, 0, 0, 2]); // Verify this expected result; fail the test if it is not satisfied.
-  }); // End this block, declaration or argument list.
+// Start the program and hand execution to the application controller or GUI framework.
+void main() {
+  // Call test with the arguments shown here.
+  test('commands use five bytes and big-endian values', () {
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(encodeCommand(Command.setGain, 2), <int>[2, 0, 0, 0, 2]);
+  });
 
-  test('decoder retains a fragmented frame and parses status exception', () { // Call test with the arguments shown here.
-    final decoder = FrameDecoder(); // Initialize decoder to FrameDecoder().
-    expect(decoder.add(<int>[statusType, 1, 1]), isEmpty); // Verify this expected result; fail the test if it is not satisfied.
-    final messages = decoder.add(<int>[0, 0]); // Initialize messages to decoder.add(<int>[0, 0]).
-    expect(messages, hasLength(1)); // Verify this expected result; fail the test if it is not satisfied.
-    expect((messages.first as StatusMessage).storageMounted, isTrue); // Verify this expected result; fail the test if it is not satisfied.
-  }); // End this block, declaration or argument list.
+  // Call test with the arguments shown here.
+  test('decoder retains a fragmented frame and parses status exception', () {
+    // Initialize decoder to FrameDecoder().
+    final decoder = FrameDecoder();
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(decoder.add(<int>[statusType, 1, 1]), isEmpty);
+    // Initialize messages to decoder.add(<int>[0, 0]).
+    final messages = decoder.add(<int>[0, 0]);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(messages, hasLength(1));
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect((messages.first as StatusMessage).storageMounted, isTrue);
+  });
 
-  test('state validates fixed layout and network-order counters', () { // Call test with the arguments shown here.
-    final payload = ByteData(20) // Initialize payload to ByteData(20).
-      ..setUint8(0, 1) // Continue the expression or parameter list from the preceding line.
-      ..setUint8(1, Transport.recording.index) // Continue the expression or parameter list from the preceding line.
-      ..setUint8(2, 1) // Continue the expression or parameter list from the preceding line.
-      ..setUint8(3, 3) // Continue the expression or parameter list from the preceding line.
-      ..setUint8(4, 0x1b) // Continue the expression or parameter list from the preceding line.
-      ..setUint8(5, 0) // Continue the expression or parameter list from the preceding line.
-      ..setUint16(6, 0, Endian.big) // Continue the expression or parameter list from the preceding line.
-      ..setUint32(8, 0x12345678, Endian.big) // Continue the expression or parameter list from the preceding line.
-      ..setUint32(12, 4, Endian.big) // Continue the expression or parameter list from the preceding line.
-      ..setUint32(16, 2, Endian.big); // Complete the call above with these remaining arguments.
-    final decoder = FrameDecoder(); // Initialize decoder to FrameDecoder().
-    final message = decoder // Initialize message to decoder.
-        .add(_frame(stateType, payload.buffer.asUint8List())) // Continue the expression or parameter list from the preceding line.
-        .single as StateMessage; // Complete this expression or declaration.
-    expect(message.transport, Transport.recording); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.activeSession, 0x12345678); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.droppedTelemetry, 4); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.recordingOverruns, 2); // Verify this expected result; fail the test if it is not satisfied.
-  }); // End this block, declaration or argument list.
+  // Call test with the arguments shown here.
+  test('state validates fixed layout and network-order counters', () {
+    // Initialize payload to ByteData(20).
+    final payload = ByteData(20)
+      ..setUint8(0, 1)
+      ..setUint8(1, Transport.recording.index)
+      ..setUint8(2, 1)
+      ..setUint8(3, 3)
+      ..setUint8(4, 0x1b)
+      ..setUint8(5, 0)
+      ..setUint16(6, 0, Endian.big)
+      ..setUint32(8, 0x12345678, Endian.big)
+      ..setUint32(12, 4, Endian.big)
+      ..setUint32(16, 2, Endian.big);
+    // Initialize decoder to FrameDecoder().
+    final decoder = FrameDecoder();
+    // Initialize message to decoder.
+    final message = decoder
+        .add(_frame(stateType, payload.buffer.asUint8List()))
+        // Complete this expression or declaration.
+        .single as StateMessage;
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.transport, Transport.recording);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.activeSession, 0x12345678);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.droppedTelemetry, 4);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.recordingOverruns, 2);
+  });
 
-  test('state accepts all supported gain codes and rejects unknown codes', () { // Call test with the arguments shown here.
-    final validCodes = [1, 10, 11, 20, 101, 102, 103]; // Initialize valid Codes to [1, 10, 11, 20, 101, 102, 103].
-    for (final code in validCodes) { // Visit the specified items/indexes in order.
-      final payload = Uint8List(20); // Initialize payload to Uint8List(20).
-      payload[0] = 1; // Protocol version.
-      payload[3] = code; // Set payload[3] to code.
-      final messages = FrameDecoder().add(_frame(stateType, payload)); // Initialize messages to FrameDecoder().add(_frame(stateType, payload)).
-      expect((messages.single as StateMessage).gain, code); // Verify this expected result; fail the test if it is not satisfied.
-    } // End this block, declaration or argument list.
-    final invalidPayload = Uint8List(20); // Initialize invalid Payload to Uint8List(20).
-    invalidPayload[0] = 1; // Set invalid Payload[0] to 1.
-    invalidPayload[3] = 21; // Set invalid Payload[3] to 21.
-    expect( // Verify this expected result; fail the test if it is not satisfied.
-      () => FrameDecoder().add(_frame(stateType, invalidPayload)), // Pass this next argument/value to the call or initializer above.
-      throwsFormatException, // Name this field, choice or argument: throws Format Exception.
-    ); // End this block, declaration or argument list.
-  }); // End this block, declaration or argument list.
+  // Call test with the arguments shown here.
+  test('state accepts all supported gain codes and rejects unknown codes', () {
+    // Initialize valid Codes to [1, 10, 11, 20, 101, 102, 103].
+    final validCodes = [1, 10, 11, 20, 101, 102, 103];
+    // Visit the specified items/indexes in order.
+    for (final code in validCodes) {
+      // Initialize payload to Uint8List(20).
+      final payload = Uint8List(20);
+      // Protocol version.
+      payload[0] = 1;
+      // Set payload[3] to code.
+      payload[3] = code;
+      // Initialize messages to FrameDecoder().add(_frame(stateType, payload)).
+      final messages = FrameDecoder().add(_frame(stateType, payload));
+      // Verify this expected result; fail the test if it is not satisfied.
+      expect((messages.single as StateMessage).gain, code);
+    }
+    // Initialize invalid Payload to Uint8List(20).
+    final invalidPayload = Uint8List(20);
+    // Set invalid Payload[0] to 1.
+    invalidPayload[0] = 1;
+    // Set invalid Payload[3] to 21.
+    invalidPayload[3] = 21;
+    // Verify this expected result; fail the test if it is not satisfied.
+    // Name this field, choice or argument: throws Format Exception.
+    expect(() => FrameDecoder().add(_frame(stateType, invalidPayload)), throwsFormatException,);
+  });
 
-  test('file lists retain opaque server file IDs', () { // Call test with the arguments shown here.
-    const text = 'next_cursor=91\n44\tHEART_20261101_143022_000001.wav\n'; // Initialize text to 'next_cursor=91\n44\tHEART_20261101_143022_000001.wav\n'.
-    final decoder = FrameDecoder(); // Initialize decoder to FrameDecoder().
-    final message = decoder // Initialize message to decoder.
-        .add(_frame(fileListType, Uint8List.fromList(text.codeUnits))) // Continue the expression or parameter list from the preceding line.
-        .single as FileListMessage; // Complete this expression or declaration.
-    expect(message.nextCursor, 91); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.entries.single.id, 44); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.entries.single.basename, startsWith('HEART_')); // Verify this expected result; fail the test if it is not satisfied.
-  }); // End this block, declaration or argument list.
+  // Call test with the arguments shown here.
+  test('file lists retain opaque server file IDs', () {
+    // Initialize text to 'next_cursor=91\n44\tHEART_20261101_143022_000001.wav\n'.
+    const text = 'next_cursor=91\n44\tHEART_20261101_143022_000001.wav\n';
+    // Initialize decoder to FrameDecoder().
+    final decoder = FrameDecoder();
+    // Initialize message to decoder.
+    final message = decoder
+        .add(_frame(fileListType, Uint8List.fromList(text.codeUnits)))
+        // Complete this expression or declaration.
+        .single as FileListMessage;
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.nextCursor, 91);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.entries.single.id, 44);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.entries.single.basename, startsWith('HEART_'));
+  });
 
-  test('data floats are decoded as big-endian normalized values', () { // Call test with the arguments shown here.
-    final payload = ByteData((waveformLength + spectrumLength) * 4) // Initialize payload to ByteData((waveformLength + spectrumLength) * 4).
-      ..setFloat32(0, 1, Endian.big) // Continue the expression or parameter list from the preceding line.
-      ..setFloat32(4, -1, Endian.big) // Continue the expression or parameter list from the preceding line.
-      ..setFloat32(waveformLength * 4, 0.5, Endian.big); // Complete the call above with these remaining arguments.
-    final decoder = FrameDecoder(); // Initialize decoder to FrameDecoder().
-    final message = decoder // Initialize message to decoder.
-        .add(_frame(dataType, payload.buffer.asUint8List())) // Continue the expression or parameter list from the preceding line.
-        .single as DataMessage; // Complete this expression or declaration.
-    expect(message.waveform[0], 1); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.waveform[1], -1); // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.spectrum[0], 0.5); // Verify this expected result; fail the test if it is not satisfied.
-    expect(spectrumDbfs(1), closeTo(0, 1e-9)); // Verify this expected result; fail the test if it is not satisfied.
-    expect(spectrumDbfs(0), -120); // Verify this expected result; fail the test if it is not satisfied.
-  }); // End this block, declaration or argument list.
+  // Call test with the arguments shown here.
+  test('data floats are decoded as big-endian normalized values', () {
+    // Initialize payload to ByteData((waveformLength + spectrumLength) * 4).
+    final payload = ByteData((waveformLength + spectrumLength) * 4)
+      ..setFloat32(0, 1, Endian.big)
+      ..setFloat32(4, -1, Endian.big)
+      ..setFloat32(waveformLength * 4, 0.5, Endian.big);
+    // Initialize decoder to FrameDecoder().
+    final decoder = FrameDecoder();
+    // Initialize message to decoder.
+    final message = decoder
+        .add(_frame(dataType, payload.buffer.asUint8List()))
+        // Complete this expression or declaration.
+        .single as DataMessage;
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.waveform[0], 1);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.waveform[1], -1);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(message.spectrum[0], 0.5);
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(spectrumDbfs(1), closeTo(0, 1e-9));
+    // Verify this expected result; fail the test if it is not satisfied.
+    expect(spectrumDbfs(0), -120);
+  });
 
-  test('unknown or wrongly sized frames are rejected', () { // Call test with the arguments shown here.
-    expect( // Verify this expected result; fail the test if it is not satisfied.
-      () => FrameDecoder().add(<int>[0xff, 0, 0, 0, 0]), // Pass this next argument/value to the call or initializer above.
-      throwsFormatException, // Name this field, choice or argument: throws Format Exception.
-    ); // End this block, declaration or argument list.
-    expect( // Verify this expected result; fail the test if it is not satisfied.
-      () => FrameDecoder().add(<int>[stateType, 0, 0, 0, 19]), // Pass this next argument/value to the call or initializer above.
-      throwsFormatException, // Name this field, choice or argument: throws Format Exception.
-    ); // End this block, declaration or argument list.
-  }); // End this block, declaration or argument list.
-} // End this block, declaration or argument list.
+  // Call test with the arguments shown here.
+  test('unknown or wrongly sized frames are rejected', () {
+    // Verify this expected result; fail the test if it is not satisfied.
+    // Name this field, choice or argument: throws Format Exception.
+    expect(() => FrameDecoder().add(<int>[0xff, 0, 0, 0, 0]), throwsFormatException,);
+    // Verify this expected result; fail the test if it is not satisfied.
+    // Name this field, choice or argument: throws Format Exception.
+    expect(() => FrameDecoder().add(<int>[stateType, 0, 0, 0, 19]), throwsFormatException,);
+  });
+}
 
-Uint8List _frame(int type, Uint8List payload) { // Finish the parameters/condition and enter the block below.
-  final header = ByteData(5) // Initialize header to ByteData(5).
-    ..setUint8(0, type) // Continue the expression or parameter list from the preceding line.
-    ..setUint32(1, payload.length, Endian.big); // Complete the call above with these remaining arguments.
-  return Uint8List.fromList(<int>[ // Return Uint8List.fromList(<int>[ to the caller.
-    ...header.buffer.asUint8List(), // Pass this next argument/value to the call or initializer above.
-    ...payload, // Pass this next argument/value to the call or initializer above.
-  ]); // End this block, declaration or argument list.
-} // End this block, declaration or argument list.
+Uint8List _frame(int type, Uint8List payload) {
+  // Initialize header to ByteData(5).
+  final header = ByteData(5)
+    ..setUint8(0, type)
+    ..setUint32(1, payload.length, Endian.big);
+  // Return Uint8List.fromList(<int>[ to the caller.
+  return Uint8List.fromList(<int>[ ...header.buffer.asUint8List(), ...payload, ]);
+}

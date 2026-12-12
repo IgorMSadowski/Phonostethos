@@ -136,7 +136,7 @@ bool stopped() const;
 
 ## CommandQueue
 
-Header: `app/include/phonostethos/CommandQueue.h`.
+Header: `app/include/phonostethos/Queues.h`.
 
 ```cpp
 CommandQueue();
@@ -151,7 +151,7 @@ bool closed() const;
 
 ## DataQueue
 
-Header: `app/include/phonostethos/DataQueue.h`.
+Header: `app/include/phonostethos/Queues.h`.
 
 ```cpp
 DataQueue();
@@ -164,7 +164,7 @@ void clear();
 
 ## ControlReplyQueue
 
-Header: `app/include/phonostethos/NetworkManager.h`.
+Header: `app/include/phonostethos/Queues.h`.
 
 ```cpp
 ControlReplyQueue();
@@ -177,7 +177,7 @@ void clear();
 ## Shared records
 
 `RuntimeTypes.h`: Options, FilterMode, DataPacket and ArchiveIdentity.
-`CommandQueue.h`: MessageKind, WorkerResultCode and MainMessage.
+`Queues.h`: MessageKind, WorkerResultCode and MainMessage.
 `protocol.h`: CommandType, CommandPacket, StatusPacket, State, CommandResult, FileEntry, FileListPacket and Frame.
 
 TCP framing is written explicitly by serialization helpers; sending `sizeof(a_struct)` would include host padding/byte order and would be incorrect.

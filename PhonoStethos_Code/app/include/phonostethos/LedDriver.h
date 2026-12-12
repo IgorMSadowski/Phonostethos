@@ -12,24 +12,37 @@
 
 
 
-#pragma once // Compile these declarations once per translation unit, even if included repeatedly.
+// Compile these declarations once per translation unit, even if included repeatedly.
+#pragma once
 
-#include <cstdint> // Include integer types with exact bit widths used by PCM and the binary protocol.
-#include <string> // Include owned filenames, device paths and diagnostic text.
+// Include integer types with exact bit widths used by PCM and the binary protocol.
+#include <cstdint>
+// Include owned filenames, device paths and diagnostic text.
+#include <string>
 
-namespace phono_app { // Keep these declarations in the project namespace and avoid global name collisions.
-class LedDriver { // Declare LedDriver and its related operations/state.
-public: // The class operations callable by other code.
-    explicit LedDriver(const std::string& path); // Connect the owned resources/references used by this class.
+// Keep these declarations in the project namespace and avoid global name collisions.
+namespace phono_app {
+// Declare LedDriver and its related operations/state.
+class LedDriver {
+// The class operations callable by other code.
+public:
+    // Connect the owned resources/references used by this class.
+    explicit LedDriver(const std::string& path);
 
-    bool openDriver(); // Open the LED character device and report whether access succeeded.
-    void closeDriver(); // Turn the LEDs off and release the user-space device descriptor.
-    bool writeByte(std::uint8_t mask); // Send one complete four-bit LED mask and check the returned byte count.
+    // Open the LED character device and report whether access succeeded.
+    bool openDriver();
+    // Turn the LEDs off and release the user-space device descriptor.
+    void closeDriver();
+    // Send one complete four-bit LED mask and check the returned byte count.
+    bool writeByte(std::uint8_t mask);
 
-    ~LedDriver(); // Complete the call above with these remaining arguments.
+    ~LedDriver();
 
-private: // Internal helpers and state used by this class.
-    std::string path_; // Declare path for this class instance.
-    int fd_ = -1; // Initialize fd to -1.
-}; // End this block, declaration or argument list.
-}  // namespace phono_app
+// Internal helpers and state used by this class.
+private:
+    // Declare path for this class instance.
+    std::string path_;
+    // Initialize fd to -1.
+    int fd_ = -1;
+};
+}

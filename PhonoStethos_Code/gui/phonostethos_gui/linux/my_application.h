@@ -18,13 +18,16 @@
 // implemented in the corresponding project headers and source files.
 
 
-#ifndef FLUTTER_MY_APPLICATION_H_ // Compile this section only when the preprocessor condition holds.
-#define FLUTTER_MY_APPLICATION_H_ // Define FLUTTER_MY_APPLICATION_H_ for the preprocessor.
+// Compile this section only when the preprocessor condition holds.
+#ifndef FLUTTER_MY_APPLICATION_H_
+// Define FLUTTER_MY_APPLICATION_H_ for the preprocessor.
+#define FLUTTER_MY_APPLICATION_H_
 
-#include <gtk/gtk.h> // Include GTK application/window declarations for the Linux Flutter runner.
+// Include GTK application/window declarations for the Linux Flutter runner.
+#include <gtk/gtk.h>
 
-G_DECLARE_FINAL_TYPE(MyApplication, my_application, MY, APPLICATION, // Declare/register the GTK application type using the framework macro.
-                     GtkApplication) // Continue the expression or parameter list from the preceding line.
+// Declare/register the GTK application type using the framework macro.
+G_DECLARE_FINAL_TYPE(MyApplication, my_application, MY, APPLICATION, GtkApplication)
 
 /**
  * my_application_new:
@@ -33,6 +36,7 @@ G_DECLARE_FINAL_TYPE(MyApplication, my_application, MY, APPLICATION, // Declare/
  *
  * Returns: a new #MyApplication.
  */
-MyApplication* my_application_new(); // Complete the call above with these remaining arguments.
+MyApplication* my_application_new();
 
-#endif  // FLUTTER_MY_APPLICATION_H_
+// FLUTTER_MY_APPLICATION_H_
+#endif

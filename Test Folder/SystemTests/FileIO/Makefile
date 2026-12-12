@@ -1,6 +1,6 @@
 # Same cross-compilation style as DeviceDrivers/DD_AlsaTest/Makefile.
 TARGET := FileIOTest
-SRC := FileIOTest.cpp ../../../PhonoStethos_Code/app/src/FileIoManager.cpp ../../../PhonoStethos_Code/app/src/ThreadSupport.cpp
+SRC := FileIOTest.cpp ../../../PhonoStethos_Code/app/src/FileIoManager.cpp
 BUILDROOT_DIR ?= /home/igor/buildroot/buildroot-2026.08
 CROSS_COMPILE ?= $(BUILDROOT_DIR)/output/host/bin/aarch64-linux-
 COMPILER := $(CROSS_COMPILE)g++

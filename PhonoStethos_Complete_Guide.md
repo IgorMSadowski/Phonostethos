@@ -146,10 +146,7 @@ This header contains application-wide audio, storage, and state definitions.
 - `kFftBins`: `512` spectrum values transmitted to the client. FFTW's real
   transform has 513 output bins; the implementation sends indices 0 through
   511 and omits the Nyquist bin.
-- `kCircularBufferSamples`: `4096`, the fixed sample capacity of each shared
-  recording/playback FIFO.
 - `kPi`: the numeric value of pi.
-- `kLedDevice`: default device path `/dev/phonostethos_leds`.
 - `running`: an `atomic<bool>` global set false during signal-driven shutdown.
 
 `FilterMode : unsigned` has `General = 0`, `Heart = 1`, and `Lung = 2`. The
@@ -163,13 +160,9 @@ and easier to understand than scattered magic numbers.
 - `capture_pcm` and `playback_pcm`: ALSA PCM device names, both default
   `default`.
 - `storage`: external drive mount path, default `/media/usb_storage`.
-- `led_device`: device-node path, default `kLedDevice`.
+- `led_device`: device-node path, default `/dev/phonostethos_leds`.
 - `require_mounted_storage`: if true, storage must actually be mounted for
   storage operations.
-
-`storage_ready(options)` checks that the configured path is a directory. When
-`require_mounted_storage` is true, it canonicalizes that path and checks
-`/proc/self/mountinfo` for an exact mounted path.
 
 `Telemetry` has two fixed-size arrays:
 
@@ -180,10 +173,6 @@ and easier to understand than scattered magic numbers.
 
 - `basename`: filename only, not a client-provided path.
 - `device`, `inode`, `size`, and `modified`: filesystem identity details.
-
-`same_file(identity, metadata)` checks that the path still refers to a regular
-file with matching device, inode, size, and modification time. This helps reject
-stale archive IDs if a file is replaced or changed.
 
 ### `protocol.h`
 
@@ -320,6 +309,9 @@ also each have a separate one-request mailbox; these are command handoff
 mechanisms, not additional sample queues.
 
 ### `CircularBuffer.h`
+
+Each recording and playback buffer has a default capacity of 4096 samples,
+defined by `kCircularBufferSamples` in the class.
 
 `CircularBuffer<T, Capacity>` is a synchronized bounded FIFO; it does **not**
 overwrite accepted samples. The controller owns two distinct instances, each
@@ -547,13 +539,16 @@ These are requests, not guarantees; errors are logged.
 The audio worker never opens WAV files; FileIO owns libsndfile and fills the
 playback FIFO. The audio thread owns both ALSA handles for its lifetime.
 
-### `FileIOManager.cpp`
+### `FileIoManager.cpp`
 
-`storage_ready(options)` checks the configured directory and, by default, checks
-`/proc/self/mountinfo` to require an exact mounted path. `mounted_source()` maps
-that mountpoint back to the device node so a later udev removal can be matched.
-The helper `unescape_mount_path()` decodes mountinfo's escaped spaces and
-backslashes.
+`storage_available()` checks the removal flag, the configured storage directory
+and, by default, whether a drive is mounted there. `mounted_source()` encodes
+the configured path to match the format in `/proc/self/mountinfo` and returns
+the device mounted there.
+
+`same_file(identity, metadata)` is a local helper. Before playback or deletion,
+it checks that the selected file is still a regular file with matching device,
+inode, size and modification time.
 
 `run()` owns the recording/playback `SNDFILE*` handles and raw file descriptors.
 It posts initial storage flags, waits on the one-request mailbox at 10 ms

@@ -47,85 +47,140 @@
 // implemented in the corresponding project headers and source files.
 
 
-#pragma once // Compile these declarations once per translation unit, even if included repeatedly.
+// Compile these declarations once per translation unit, even if included repeatedly.
+#pragma once
 
-#include "phonostethos/CircularBuffer.h" // Include the CircularBuffer class/types used here; implements the shared PCM16 circular sample buffer.
-#include "phonostethos/CommandQueue.h" // Include the CommandQueue class/types used here; defines MainMessage and the FIFO consumed by th_Main.
-#include "phonostethos/RuntimeTypes.h" // Include the RuntimeTypes class/types used here; defines shared audio constants, runtime options, telemetry and archive identities.
+// Include the CircularBuffer class/types used here; implements the shared PCM16 circular sample buffer.
+#include "phonostethos/CircularBuffer.h"
+// Include the shared message queues and their payload types.
+#include "phonostethos/Queues.h"
+// Include the RuntimeTypes class/types used here; defines shared audio constants, runtime options, telemetry and archive identities.
+#include "phonostethos/RuntimeTypes.h"
 
-#include "phonostethos/ThreadSupport.h" // Include the ThreadSupport class/types used here; provides the small pthread helpers shared by queues, buffers and managers.
+// Include POSIX mutex and condition-variable types and operations.
+#include <pthread.h>
 
-#include <sndfile.h> // Include libsndfile WAV handles, format descriptors and PCM read/write APIs.
+// Include libsndfile WAV handles, format descriptors and PCM read/write APIs.
+#include <sndfile.h>
 
-using namespace std; // Allow the names in this namespace without repeating its prefix.
+// Allow the names in this namespace without repeating its prefix.
+using namespace std;
 
-namespace phono_app { // Keep these declarations in the project namespace and avoid global name collisions.
+// Keep these declarations in the project namespace and avoid global name collisions.
+namespace phono_app {
 // FileIO worker: owns WAV handles, storage checks, archive operations and eject.
-class FileIoManager { // Declare FileIoManager and its related operations/state.
-public: // The class operations callable by other code.
-    enum class RequestKind { // Give the following named choices distinct typed values.
-        OPEN_RECORD, // Name this field, choice or argument: Open Recording.
-        CLOSE_RECORD, // Name this field, choice or argument: Close Recording.
-        PREPARE_PLAYBACK, // Name this field, choice or argument: Prepare Playback.
-        STOP_PLAYBACK, // Name this field, choice or argument: Stop Playback.
-        LIST, // Name this field, choice or argument: LIST.
-        DELETE, // Name this field, choice or argument: DELETE.
-        EJECT, // Name this field, choice or argument: EJECT.
-        MOUNT, // Name this field, choice or argument: MOUNT.
-        DEVICE_REMOVED, // Name this field, choice or argument: Device Removed.
-        REFRESH_STORAGE, // Name this field, choice or argument: Refresh Storage.
-    }; // End this block, declaration or argument list.
+// Declare FileIoManager and its related operations/state.
+class FileIoManager {
+// The class operations callable by other code.
+public:
+    // Give the following named choices distinct typed values.
+    enum class RequestKind {
+        // Name this field, choice or argument: Open Recording.
+        OPEN_RECORD,
+        // Name this field, choice or argument: Close Recording.
+        CLOSE_RECORD,
+        // Name this field, choice or argument: Prepare Playback.
+        PREPARE_PLAYBACK,
+        // Name this field, choice or argument: Stop Playback.
+        STOP_PLAYBACK,
+        // Name this field, choice or argument: LIST.
+        LIST,
+        // Name this field, choice or argument: DELETE.
+        DELETE,
+        // Name this field, choice or argument: EJECT.
+        EJECT,
+        // Name this field, choice or argument: MOUNT.
+        MOUNT,
+        // Name this field, choice or argument: Device Removed.
+        DEVICE_REMOVED,
+        // Name this field, choice or argument: Refresh Storage.
+        REFRESH_STORAGE,
+    };
 
     // The control mailbox stores one of these records plus has_mailbox_request_.
     // Main writes the record under mailbox_mutex_; FileIO takes it under that mutex.
-    struct Request { // Group the related fields in one plain data record.
-        RequestKind kind = RequestKind::LIST; // Which storage operation the worker must do.
-        uint32_t operation_id = 0; // Returned in the result so Main can match this request.
-        filesystem::path path; // Recording pathname or USB device node, depending on kind.
-        string filesystem_type; // Mount request's Linux filesystem type, such as vfat.
-        ArchiveIdentity identity; // Validated archive file to play or delete.
-    }; // End this block, declaration or argument list.
+    // Group the related fields in one plain data record.
+    struct Request {
+        // Which storage operation the worker must do.
+        RequestKind kind = RequestKind::LIST;
+        // Returned in the result so Main can match this request.
+        uint32_t operation_id = 0;
+        // Recording pathname or USB device node, depending on kind.
+        filesystem::path path;
+        // Mount request's Linux filesystem type, such as vfat.
+        string filesystem_type;
+        // Validated archive file to play or delete.
+        ArchiveIdentity identity;
+    };
 
-    FileIoManager(const Options& options, CommandQueue& messages, // Call FileIoManager with the arguments shown here.
-                  CircularBuffer& recording, CircularBuffer& playback); // Declare recording for this operation.
-    ~FileIoManager(); // Complete the call above with these remaining arguments.
+    // Call FileIoManager with the arguments shown here.
+    // Declare recording for this operation.
+    FileIoManager(const Options& options, CommandQueue& messages,
+                  CircularBuffer& recording, CircularBuffer& playback);
+    ~FileIoManager();
 
     // REPORT 3.4.2: WAV/storage operations, executed only by th_FileIO.
-    bool openRecordFile(const string& filename); // Create a new WAV exclusively so an existing recording is never overwritten.
-    bool openPlaybackFile(const string& filename); // Open the resolved WAV and reject an unsupported channel count, rate or sample format.
-    sf_count_t writeChunk(const int16_t* data, sf_count_t count); // Write the requested PCM16 sample count through libsndfile and return the actual count.
-    sf_count_t readChunk(int16_t* data, sf_count_t count); // Read at most the requested PCM16 sample count through libsndfile.
-    bool deleteRecordFile(const string& filename); // Check the server-resolved basename and remove that recording.
-    bool closeFile(); // Check libsndfile flush/finalization and close any open WAV handles/descriptors.
-    vector<string> getFileList(); // Scan storage and return sorted WAV basenames.
-    bool ejectStorage(); // Synchronize and unmount storage in FileIO, or request that operation from Main.
+    // Create a new WAV exclusively so an existing recording is never overwritten.
+    bool openRecordFile(const string& filename);
+    // Open the resolved WAV and reject an unsupported channel count, rate or sample format.
+    bool openPlaybackFile(const string& filename);
+    // Write the requested PCM16 sample count through libsndfile and return the actual count.
+    sf_count_t writeChunk(const int16_t* data, sf_count_t count);
+    // Read at most the requested PCM16 sample count through libsndfile.
+    sf_count_t readChunk(int16_t* data, sf_count_t count);
+    // Check the server-resolved basename and remove that recording.
+    bool deleteRecordFile(const string& filename);
+    // Check libsndfile flush/finalization and close any open WAV handles/descriptors.
+    bool closeFile();
+    // Scan storage and return sorted WAV basenames.
+    vector<string> getFileList();
+    // Synchronize and unmount storage in FileIO, or request that operation from Main.
+    bool ejectStorage();
 
     // Lifecycle and one-slot mailbox API, called by Main.
-    bool start(); // Create this worker pthread once and retain its handle for joining.
-    void stop(); // Request teardown and join workers before destroying their shared resources.
-    bool request(Request request); // Put one control record into the worker mailbox if its slot is free.
+    // Create this worker pthread once and retain its handle for joining.
+    bool start();
+    // Request teardown and join workers before destroying their shared resources.
+    void stop();
+    // Put one control record into the worker mailbox if its slot is free.
+    bool request(Request request);
 
-private: // Internal helpers and state used by this class.
+// Internal helpers and state used by this class.
+private:
     // Worker loop follows the thread flowchart.
-    void run(); // Execute this class's thread loop in the order shown in its flowchart.
+    // Execute this class's thread loop in the order shown in its flowchart.
+    void run();
 
-    SNDFILE* recording_file_ = nullptr; // FileIO-only libsndfile recording handle; nullptr means no recording WAV is open.
-    SNDFILE* playback_file_ = nullptr; // FileIO-only libsndfile playback handle; nullptr means no playback WAV is open.
-    int recording_fd_ = -1; // Recording descriptor retained separately so final synchronization/close can be checked.
-    int playback_fd_ = -1; // Read-only playback descriptor; -1 means it has not been opened or is closed.
-    bool recording_active_ = false; // FileIO must continue consuming recording samples while this flag is true.
-    bool playback_active_ = false; // This execution context is currently handling stored playback.
-    uint32_t recording_operation_ = 0; // Correlation ID returned with this recording's completion/error.
-    uint32_t playback_operation_ = 0; // Correlation ID returned with this playback's completion/error.
-    uint8_t last_error_ = 0; // Classified protocol error retained when a storage helper reports failure.
+    // FileIO-only libsndfile recording handle; nullptr means no recording WAV is open.
+    SNDFILE* recording_file_ = nullptr;
+    // FileIO-only libsndfile playback handle; nullptr means no playback WAV is open.
+    SNDFILE* playback_file_ = nullptr;
+    // Recording descriptor retained separately so final synchronization/close can be checked.
+    int recording_fd_ = -1;
+    // Read-only playback descriptor; -1 means it has not been opened or is closed.
+    int playback_fd_ = -1;
+    // FileIO must continue consuming recording samples while this flag is true.
+    bool recording_active_ = false;
+    // This execution context is currently handling stored playback.
+    bool playback_active_ = false;
+    // Correlation ID returned with this recording's completion/error.
+    uint32_t recording_operation_ = 0;
+    // Correlation ID returned with this playback's completion/error.
+    uint32_t playback_operation_ = 0;
+    // Classified protocol error retained when a storage helper reports failure.
+    uint8_t last_error_ = 0;
 
-    const Options& options_; // Declare options for this class instance.
+    // Declare options for this class instance.
+    const Options& options_;
     // SHARED REFERENCES: SystemController passes these existing objects to FileIO.
     // RESULT QUEUE: both methods publish into Main's one shared CommandQueue.
-    CommandQueue& messages_;     // FileIO enqueues results/errors -> Main.
+    // FileIO enqueues results/errors -> Main.
+    CommandQueue& messages_;
     // SAMPLE BUFFERS: transfer data in these methods; do disk I/O outside their locks.
-    CircularBuffer& recording_;  // Shared recording-enabled flag; the buffer gate is checked under its own mutex too.
-    CircularBuffer& playback_;   // FileIO PUSHES samples consumed by AudioDSP.
+    // Shared recording-enabled flag; the buffer gate is checked under its own mutex too.
+    CircularBuffer& recording_;
+    // FileIO PUSHES samples consumed by AudioDSP.
+    CircularBuffer& playback_;
 
     // ================= MAILBOX: Main -> FileIO ===================
     // Storage is ONE Request struct + an occupied flag, protected by a mutex.
@@ -135,32 +190,56 @@ private: // Internal helpers and state used by this class.
     // The condition variable wakes an idle FileIO worker; the actual request
     // remains in mailbox_. A signal itself does not contain or save a command.
     // Request handlers below run after take_request() has released the mailbox mutex.
-    pthread_mutex_t mailbox_mutex_{}; // Protect the FileIO request struct, occupied flag and stopping state.
-    pthread_cond_t mailbox_ready_{};  // Wake an idle FileIO worker; the request itself remains in mailbox_.
-    Request mailbox_{};               // The one shared control-message slot.
-    bool has_mailbox_request_ = false; // true = unprocessed request; false = free.
+    // Protect the FileIO request struct, occupied flag and stopping state.
+    pthread_mutex_t mailbox_mutex_{};
+    // Wake an idle FileIO worker; the request itself remains in mailbox_.
+    pthread_cond_t mailbox_ready_{};
+    // The one shared control-message slot.
+    Request mailbox_{};
+    // true = unprocessed request; false = free.
+    bool has_mailbox_request_ = false;
+    // Initialize stopping to false.
     // ============================================================
-    bool stopping_ = false; // Initialize stopping to false.
-    atomic<uint8_t> recording_error_{0}; // Remember a recording failure while remaining data is drained/finalized.
-    string mounted_device_; // Device node currently associated with the configured storage mount point.
-    bool storage_removed_ = false; // Remember surprise removal until the obsolete mount is released.
-    pthread_t worker_{}; // POSIX pthread handle created by start and later passed to pthread_join.
-    bool worker_started_ = false; // Track whether a pthread was actually created and must be joined.
+    bool stopping_ = false;
+    // Remember a recording failure while remaining data is drained/finalized.
+    atomic<uint8_t> recording_error_{0};
+    // Device node currently associated with the configured storage mount point.
+    string mounted_device_;
+    // Remember surprise removal until the obsolete mount is released.
+    bool storage_removed_ = false;
+    // POSIX pthread handle created by start and later passed to pthread_join.
+    pthread_t worker_{};
+    // Track whether a pthread was actually created and must be joined.
+    bool worker_started_ = false;
+    // Request CPU 2 affinity and SCHED_FIFO priority 50.
     // ==================== PRIVATE HELPER METHODS ====================
-    void set_file_thread_policy(); // Request CPU 2 affinity and SCHED_FIFO priority 50.
-    bool storage_available() const; // Check whether the configured storage path is currently usable.
-    void post_result(WorkerResultCode code, uint32_t operation_id, uint8_t error = 0); // Construct a MainMessage and enqueue completion or error through CommandQueue.
-    void post_storage_status(WorkerResultCode code, uint32_t operation_id); // Derive storage capabilities in FileIO and report them to Main.
-    bool write_recording(); // Pop recording samples and write the WAV.
-    void read_playback();   // Read the WAV and push playback samples.
-    int take_request(Request& request); // 1 = request, 0 = normal work, -1 = stop.
-    void process_request(const Request& request); // Dispatch a FileIO control request after releasing the mailbox mutex.
-    void finish_recording(const Request& request); // Drain and finalize a recording, then send its worker result to Main.
-    void prepare_playback(const Request& request); // Validate the selected file identity, open the WAV and prefill the playback buffer.
-    void list_archive(const Request& request); // Scan files and attach their identities to an archive-ready result.
-    void mount_storage(const Request& request); // Validate and mount a supported USB filesystem in FileIO.
-    void handle_removed_storage(const Request& request); // Stop affected file activity and report unavailable storage.
-    static void* threadEntry(void* context); // Recover the object pointer passed to pthread_create and call its worker loop.
+    void set_file_thread_policy();
+    // Check whether the configured storage path is currently usable.
+    bool storage_available() const;
+    // Construct a MainMessage and enqueue completion or error through CommandQueue.
+    void post_result(WorkerResultCode code, uint32_t operation_id, uint8_t error = 0);
+    // Derive storage capabilities in FileIO and report them to Main.
+    void post_storage_status(WorkerResultCode code, uint32_t operation_id);
+    // Pop recording samples and write the WAV.
+    bool write_recording();
+    // Read the WAV and push playback samples.
+    void read_playback();
+    // 1 = request, 0 = normal work, -1 = stop.
+    int take_request(Request& request);
+    // Dispatch a FileIO control request after releasing the mailbox mutex.
+    void process_request(const Request& request);
+    // Drain and finalize a recording, then send its worker result to Main.
+    void finish_recording(const Request& request);
+    // Validate the selected file identity, open the WAV and prefill the playback buffer.
+    void prepare_playback(const Request& request);
+    // Scan files and attach their identities to an archive-ready result.
+    void list_archive(const Request& request);
+    // Validate and mount a supported USB filesystem in FileIO.
+    void mount_storage(const Request& request);
+    // Stop affected file activity and report unavailable storage.
+    void handle_removed_storage(const Request& request);
+    // Recover the object pointer passed to pthread_create and call its worker loop.
+    static void* threadEntry(void* context);
 
-}; // End this block, declaration or argument list.
-}  // namespace phono_app
+};
+}

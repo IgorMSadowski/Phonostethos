@@ -9,7 +9,7 @@ Start here if the source feels difficult to follow. You do not need to understan
 3. `app/src/AudioEngine.cpp`: read `run()`. This is capture, filtering, gain, headphone output, recording and FFT.
 4. `app/src/FileIoManager.cpp`: read `run()`, `process_request()`, `openRecordFile()`, `write_recording()` and `closeFile()`.
 5. `app/src/NetworkManager.cpp`: read `run()`, `serve_client()` and `receiveCommand()`.
-6. The three shared-data headers: `CommandQueue.h`, `CircularBuffer.h`, `DataQueue.h`.
+6. `Queues.h` for the three message channels and `CircularBuffer.h` for the recording and playback buffers.
 7. `kernel-driver/phonostethos_leds.c`: the separate kernel module that changes the GPIO outputs.
 
 The capitalisation is now **FileIoManager**, matching the class name in the report.
@@ -83,9 +83,9 @@ ControlReplyQueue preserves the order of control frames. DataQueue deliberately 
 - `pthread_cond_timedwait()` releases the mutex while sleeping and reacquires it before returning. Always recheck the queue/buffer condition after waking. A signal is not the data itself.
 - `pthread_setaffinity_np()` requests a CPU core. `pthread_setschedparam()` requests SCHED_OTHER or SCHED_FIFO and its priority.
 
-`ThreadSupport.h` contains one small `PthreadLock` scope guard. Its constructor calls pthread_mutex_lock and its destructor calls pthread_mutex_unlock. In a block such as `{ PthreadLock lock(mutex_); ... }`, the mutex is therefore released at the closing brace, including an early return. It does not create another synchronization mechanism.
+The mutex is acquired with `pthread_mutex_lock()` and released with `pthread_mutex_unlock()`. Each early return releases any lock it holds. The command and reply queues also unlock if allocation fails.
 
-The timed waits use CLOCK_MONOTONIC. `waitDeadline(10)` converts ten milliseconds into the absolute deadline required by pthread_cond_timedwait.
+The FileIO mailbox, CommandQueue and CircularBuffer select `CLOCK_MONOTONIC` when initializing their condition variables. Each timed wait reads that clock, adds the requested duration, and reuses the same absolute deadline after every wake-up.
 
 ## 7. The live audio loop
 
@@ -182,7 +182,7 @@ This direct-register driver is specific to the Raspberry Pi 4's BCM2711 address 
 | CircularBuffer and array | Each buffer owns a fixed PCM16 array of 4096 samples. Recording and playback use separate objects. Tests can select a smaller working capacity to force wrap-around. |
 | vector, map and string | A resizable list, key/value lookup and text. The archive uses maps to resolve file IDs and names and a vector to build an ordered listing. |
 | std::move | Allows a value such as a request to transfer its owned data into another object. Moving a request does not start a thread. |
-| RAII and scope | A local object's destructor runs when its scope ends. PthreadLock uses this to unlock on normal exit and early returns. |
+| RAII and scope | A local object’s destructor runs when its scope ends. The LED driver uses its destructor to close the device. |
 | uint8_t, uint32_t, int16_t | Exactly 8-bit unsigned, 32-bit unsigned and 16-bit signed values. The TCP protocol writes fields explicitly in byte order. It does not transmit raw C++ object memory. |
 | std::filesystem and std::chrono | Paths and directory operations, and time points/durations. A steady clock measures elapsed time independently of wall-clock adjustments. |
 
@@ -240,7 +240,7 @@ There is no std::optional in the application. Each mailbox and deferred operatio
 
 The LED driver follows the lesson's character-device structure with alloc_chrdev_region, cdev_init/cdev_add, class_create, device_create, write and module cleanup. It maps Raspberry Pi 4 GPIO registers at 0xFE200000. The lesson's 0x3F200000 base is for a different peripheral mapping and must not be copied to this Pi 4 driver. copy_from_user safely obtains the byte. The byte is binary, so shell “echo 1” is not this project's protocol.
 
-The code remains C++17. std::array stores fixed buffers, std::vector stores variable lists and frames, std::map resolves file IDs, and std::filesystem handles paths. PthreadLock is a small lock/unlock scope guard, which prevents an early return from leaving a mutex locked. These types retain specific jobs in the implementation.
+The code remains C++17. std::array stores fixed buffers, std::vector stores variable lists and frames, std::map resolves file IDs, and std::filesystem handles paths. These types retain specific jobs in the implementation.
 
 Comments increase the physical line count. The worker protocols, partial TCP transfers, WAV finalization and recovery paths still need executable code. They are the main reason the application is larger than the one-LED classroom example.
 
@@ -286,12 +286,10 @@ A header tells another source file which class, structure or function it can use
 | NetworkManager.h | TCP worker and its outgoing ControlReplyQueue. |
 | LedDriver.h | Userspace wrapper for open, write and close. |
 | CircularBuffer.h | Concrete PCM16 ring buffer, shared by audio and storage. |
-| CommandQueue.h | MainMessage record and its synchronized queue. |
-| DataQueue.h | Latest telemetry slot shared by audio and network. |
+| Queues.h | MainMessage and CommandQueue, ControlReplyQueue and DataQueue. |
 | BandPassFilter.h | Biquad calculations and the band-pass cascade, also tested independently. |
 | RuntimeTypes.h | Shared Options, FilterMode, telemetry sizes and archive identity. |
 | protocol.h | Wire field definitions, encoding and decoding. |
-| ThreadSupport.h | Pthread initialization, deadline and short mutex guard. |
 
 These headers are included from multiple source or test files. Combining them would mix unrelated definitions. Small queue implementations stay next to their declaration to avoid adding more source files.
 
@@ -388,7 +386,7 @@ For AudioDSP, read `request()` (Main sends), `take_request()` (AudioDSP copies/f
 
 For FileIO, read `request()`, `take_request()`, then `process_request()` and its request handlers in the same source section. `take_request()` contains the idle condition wait and shared-slot access. It returns 1 for a copied request, 0 to continue ordinary file work, or -1 to stop when no mailbox item remains. The worker processes a copied request outside the mailbox mutex, then handles recording/playback data.
 
-SystemController.cpp keeps its mailbox delivery and retry methods together. NetworkManager.cpp keeps ControlReplyQueue's storage operations and Main's queueing methods together; outgoing frame selection and socket transfer form the following section. CommandQueue.h, DataQueue.h and CircularBuffer.h explain their shared state and transfer lines beside the code.
+SystemController.cpp keeps its mailbox delivery and retry methods together. `Queues.h` groups the three message channels. `NetworkManager.cpp` uses them to choose and send outgoing frames. `CircularBuffer.h` defines the separate recording and playback sample buffers.
 
 The refactor preserves public operation names, object initialization order and the communication policy: two one-slot control mailboxes, incoming Main messages through CommandQueue, FIFO control replies, one latest visualization snapshot and two separate sample buffers.
 

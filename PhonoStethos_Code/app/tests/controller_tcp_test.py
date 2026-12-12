@@ -27,7 +27,8 @@ def read_exact(client, length):
 def read_frame(client):
     frame_type = read_exact(client, 1)[0]
     if frame_type == 2:
-        length = 4  # Status is the fixed five-byte exception to normal framing.
+        # Status is the fixed five-byte exception to normal framing.
+        length = 4
     else:
         length = struct.unpack("!I", read_exact(client, 4))[0]
     assert length <= 16384, "Invalid server frame length"
@@ -42,7 +43,8 @@ def wait_for(client, frame_type, command=None, transport=None):
             continue
         if command is not None:
             if payload[0] != command or payload[1] == 1:
-                continue  # AcceptedPending is not the final command result.
+                # AcceptedPending is not the final command result.
+                continue
         if transport is not None and payload[1] != transport:
             continue
         return payload
@@ -103,14 +105,16 @@ def check_server(executable, directory):
                 client.sendall(packet[:2])
                 client.sendall(packet[2:])
                 assert wait_for(client, 5, command=2)[1] == 0
-                assert send_command(client, 2, 99)[1] == 2  # Invalid gain.
+                # Invalid gain.
+                assert send_command(client, 2, 99)[1] == 2
 
                 client.sendall(struct.pack("!BI", 8, 0))
                 listing = wait_for(client, 3).decode()
                 file_id = int(listing.splitlines()[1].split("\t")[0])
                 assert wait_for(client, 5, command=8)[1] == 0
                 assert send_command(client, 5, file_id)[1] == 0
-                wait_for(client, 4, transport=0)  # EOF cleanup must restore LIVE.
+                # EOF cleanup must restore LIVE.
+                wait_for(client, 4, transport=0)
 
                 # This caught missing snd_pcm_prepare() after draining playback:
                 # repeated audio errors flooded Main and delayed later replies.
