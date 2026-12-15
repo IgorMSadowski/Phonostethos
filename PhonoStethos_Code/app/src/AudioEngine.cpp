@@ -1,7 +1,11 @@
 /**
  * AudioEngine.cpp - implements th_AudioDSP: live capture, filtered/gained output, stored playback and FFT publication.
  *
- * CONNECTIONS: AudioEngine.h declares the class; AudioEngine.cpp implements it. SystemController owns this object and passes DspProcessor, CommandQueue, DataQueue and both CircularBuffers by reference. Main posts mailbox requests; AudioDSP returns results through CommandQueue.
+ * CONNECTIONS: 
+ * AudioEngine.h declares the class; 
+ * AudioEngine.cpp implements it. 
+ * SystemController owns this object and passes DspProcessor, CommandQueue, DataQueue and both CircularBuffers by reference. 
+ * Main posts mailbox requests; AudioDSP returns results through CommandQueue.
  *
  * FUNCTIONS:
  * Main methods are listed first; private helpers are implemented at the end.
@@ -238,8 +242,7 @@ bool AudioEngine::initAlsa() {
 }
 
 // Read interleaved PCM frames from capture
-int AudioEngine::readFrames(int16_t* buffer, int frames) {
-    /*
+ /*
      * snd_pcm_readi (ALSA):
      * Reads `frames` interleaved samples from the capture PCM device into `buffer`.
      * Returns the number of frames read, or a negative ALSA error code.
@@ -249,10 +252,11 @@ int AudioEngine::readFrames(int16_t* buffer, int frames) {
      * Read interleaved PCM frames into the supplied buffer. Mono has one sample per frame. The returned frame count may be short or negative on error.
      */
     // Read frames and cast count to int
+// Write interleaved PCM frames to playback
+int AudioEngine::readFrames(int16_t* buffer, int frames) {
     return static_cast<int>(snd_pcm_readi(capture_handle_, buffer, frames));
 }
 
-// Write interleaved PCM frames to playback
 int AudioEngine::writeFrames(const int16_t* buffer, int frames) {
     /*
      * snd_pcm_writei (ALSA):
@@ -671,6 +675,10 @@ void AudioEngine::run() {
     // Clear local/reference capture pointer
     capture_handle_ = nullptr;
 }
+
+
+
+
 
 // ==================== PRIVATE HELPERS ====================
 

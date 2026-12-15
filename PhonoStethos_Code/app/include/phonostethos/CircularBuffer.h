@@ -1,7 +1,11 @@
 /**
  * CircularBuffer.h - implements the shared PCM16 circular sample buffer.
  *
- * CONNECTIONS: This header-only class is used twice by SystemController: AudioDSP pushes recording and FileIO pops it; FileIO pushes playback and AudioDSP pops it. The mutex, condition variable, indexes and stop gate belong to each independent instance.
+ * CONNECTIONS: 
+ * This header-only class is used twice by SystemController:                                                                                            
+ * AudioDSP pushes recording and FileIO pops it; 
+ * FileIO pushes playback and AudioDSP pops it. 
+ * The mutex, condition variable, indexes and stop gate belong to each independent instance.
  *
  * FUNCTIONS:
  * - CircularBuffer(): connect the owned resources/references used by this class.
