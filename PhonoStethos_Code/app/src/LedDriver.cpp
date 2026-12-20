@@ -36,8 +36,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 
 // Store the configured character-device path; openDriver opens it later.
 // ==================== OBJECT SETUP ====================
@@ -120,7 +118,4 @@ bool LedDriver::writeByte(std::uint8_t mask) {
     }
     // Report success, readiness or an available result to the caller.
     return true;
-}
-
-
 }

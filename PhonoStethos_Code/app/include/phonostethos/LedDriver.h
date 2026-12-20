@@ -20,8 +20,6 @@
 // Include owned filenames, device paths and diagnostic text.
 #include <string>
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Declare LedDriver and its related operations/state.
 class LedDriver {
 // The class operations callable by other code.
@@ -45,4 +43,3 @@ private:
     // Initialize fd to -1.
     int fd_ = -1;
 };
-}

@@ -62,8 +62,6 @@
 // Bring standard library symbols into scope
 using namespace std;
 
-// Open the main PhonoStethos application namespace
-namespace phono_app {
 // ALSA owner and th_AudioDSP execution context; uses Main-owned DSP and buffers.
 // Manages real-time ALSA capture/playback and coordinates DSP/telemetry on a dedicated thread
 class AudioEngine {
@@ -221,5 +219,3 @@ private:
     static void* threadEntry(void* context);
 
 };
-// namespace phono_app // Close phono_app namespace
-}

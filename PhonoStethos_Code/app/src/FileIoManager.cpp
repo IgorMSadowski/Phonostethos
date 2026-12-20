@@ -101,8 +101,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Look up the device mounted on the storage folder, including mounts made before startup.
 // Defined with the other filesystem helpers at the end of this file.
 static string mounted_source(const filesystem::path& path);
@@ -1472,7 +1470,4 @@ static bool same_file(const ArchiveIdentity& identity, const struct stat& metada
            identity.inode == metadata.st_ino && identity.size == metadata.st_size &&
            identity.modified_seconds == metadata.st_mtim.tv_sec &&
            identity.modified_nanoseconds == metadata.st_mtim.tv_nsec;
-}
-
-
 }

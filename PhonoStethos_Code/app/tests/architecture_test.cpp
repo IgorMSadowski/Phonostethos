@@ -25,7 +25,7 @@ using namespace std;
 // Run this standalone test and return success only if its checks pass.
 int main() {
     // Declare buffer for this operation.
-    phono_app::CircularBuffer buffer{3};
+    CircularBuffer buffer{3};
     // Complete this expression or declaration.
     const array<int16_t, 1> rejected{0};
     // Verify this expected result; fail the test if it is not satisfied.
@@ -54,7 +54,7 @@ int main() {
     assert(buffer.begin_session());
 
     // Declare commands for this operation.
-    phono_app::CommandQueue commands;
+    CommandQueue commands;
     // Declare command for this operation.
     const phono::protocol::CommandPacket command{
         // Complete this expression or declaration.
@@ -62,19 +62,19 @@ int main() {
     // Send this record through the named protected queue; the receiver handles it later.
     commands.enqueue(command);
     // Declare received for this operation.
-    phono_app::MainMessage received;
+    MainMessage received;
     // Verify this expected result; fail the test if it is not satisfied.
     assert(commands.dequeue(received, chrono::milliseconds(0)));
     // Verify this expected result; fail the test if it is not satisfied.
-    assert(received.kind == phono_app::MessageKind::GUI_COMMAND);
+    assert(received.kind == MessageKind::GUI_COMMAND);
     // Verify this expected result; fail the test if it is not satisfied.
     assert(received.command.cmd_type == command.cmd_type && received.command.value == command.value);
     // Declare result for this operation.
-    phono_app::MainMessage result;
-    // Set result.kind to phono_app::MessageKind::WORKER_RESULT.
-    result.kind = phono_app::MessageKind::WORKER_RESULT;
-    // Set result.result code to phono_app::WorkerResultCode::OPEN_READY.
-    result.result_code = phono_app::WorkerResultCode::OPEN_READY;
+    MainMessage result;
+    // Set result.kind to MessageKind::WORKER_RESULT.
+    result.kind = MessageKind::WORKER_RESULT;
+    // Set result.result code to WorkerResultCode::OPEN_READY.
+    result.result_code = WorkerResultCode::OPEN_READY;
     // Set result.operation id to 17.
     result.operation_id = 17;
     // Verify this expected result; fail the test if it is not satisfied.
@@ -82,7 +82,7 @@ int main() {
     // Verify this expected result; fail the test if it is not satisfied.
     assert(commands.dequeue(received, chrono::milliseconds(0)));
     // Verify this expected result; fail the test if it is not satisfied.
-    assert(received.kind == phono_app::MessageKind::WORKER_RESULT);
+    assert(received.kind == MessageKind::WORKER_RESULT);
     // Verify this expected result; fail the test if it is not satisfied.
     assert(received.operation_id == 17);
     // Call commands.close with the arguments shown here.
@@ -91,13 +91,13 @@ int main() {
     assert(!commands.enqueue(command));
 
     // Declare data for this operation.
-    phono_app::DataQueue data;
+    DataQueue data;
     // Call data.set_connected with the arguments shown here.
     data.set_connected(true);
     // Declare first for this operation.
-    phono_app::DataPacket first;
+    DataPacket first;
     // Declare latest for this operation.
-    phono_app::DataPacket latest;
+    DataPacket latest;
     // Set first.waveform[0] to 1.0F.
     first.waveform[0] = 1.0F;
     // Set latest.waveform[0] to 2.0F.
@@ -107,7 +107,7 @@ int main() {
     // Verify this expected result; fail the test if it is not satisfied.
     assert(data.enqueue(latest));
     // Declare consumed for this operation.
-    phono_app::DataPacket consumed;
+    DataPacket consumed;
     // Verify this expected result; fail the test if it is not satisfied.
     assert(data.dequeue(consumed));
     // Verify this expected result; fail the test if it is not satisfied.

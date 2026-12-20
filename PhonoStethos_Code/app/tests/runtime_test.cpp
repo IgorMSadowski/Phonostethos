@@ -43,10 +43,8 @@
 // Include POSIX descriptor read/write/close and synchronization calls.
 #include <unistd.h>
 
-// Allow the names in this namespace without repeating its prefix.
-using namespace phono_app;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
+// Keep these helpers local to this source file.
 namespace {
 MainMessage await_result(CommandQueue& queue, WorkerResultCode result, uint32_t operation) {
     // Initialize deadline to std::chrono::steady_clock::now() + std::chrono::seconds(5).

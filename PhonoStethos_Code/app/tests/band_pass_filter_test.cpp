@@ -25,9 +25,9 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
+// Keep these helpers local to this source file.
 namespace {
-double output_rms(phono_app::BandPassFilter& filter, double frequency) {
+double output_rms(BandPassFilter& filter, double frequency) {
     // Pi used when converting filter frequency to radians per sample.
     constexpr double kPi = 3.14159265358979323846;
     // Initialize k Rate to 8000.0.
@@ -58,11 +58,11 @@ double output_rms(phono_app::BandPassFilter& filter, double frequency) {
 // Run this standalone test and return success only if its checks pass.
 int main() {
     // Declare general for this operation.
-    phono_app::BandPassFilter general;
+    BandPassFilter general;
     // Declare heart for this operation.
-    phono_app::BandPassFilter heart;
+    BandPassFilter heart;
     // Declare lung for this operation.
-    phono_app::BandPassFilter lung;
+    BandPassFilter lung;
     // Call general.configure with the arguments shown here.
     general.configure(20.0, 2000.0, 8000.0);
     // Call heart.configure with the arguments shown here.

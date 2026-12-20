@@ -27,8 +27,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 
 // Processing rate in samples per second: all live and stored audio uses 8000 Hz.
 constexpr unsigned kSampleRate = 8000;
@@ -96,5 +94,3 @@ struct ArchiveIdentity {
     // Keep full precision when checking for a replaced file.
     long modified_nanoseconds = 0;
 };
-
-}

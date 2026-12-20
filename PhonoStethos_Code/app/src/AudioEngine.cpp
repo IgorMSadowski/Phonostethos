@@ -79,8 +79,6 @@
 // Bring standard library identifiers into the current scope
 using namespace std;
 
-// Open the main PhonoStethos application namespace
-namespace phono_app {
 
 // Construct AudioEngine with configuration, DSP, atomics, queues, and ring buffers
 // Options, DSP processor, filter mode, and gain
@@ -1181,6 +1179,3 @@ void AudioEngine::publish_visualization(const int16_t* output, snd_pcm_sframes_t
 
 
 // Atomically check whether ALSA initialization completed
-
-// namespace phono_app // Close phono_app namespace
-}

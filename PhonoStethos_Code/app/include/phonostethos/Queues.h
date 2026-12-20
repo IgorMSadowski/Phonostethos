@@ -54,8 +54,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // ================= QUEUE: Network and workers -> Main ====================
 // Message types and payloads stored in CommandQueue.
 // Give the following named choices distinct typed values.
@@ -474,4 +472,3 @@ private:
     // Publish visualization only while Network has a GUI client.
     bool connected_ = false;
 };
-}

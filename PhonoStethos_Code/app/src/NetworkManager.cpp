@@ -84,8 +84,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 
 // Declare telemetry for this operation.
 // ==================== OBJECT SETUP ====================
@@ -639,6 +637,4 @@ void NetworkManager::serve_client(int socket_fd) {
         // Test the condition receiveCommand(command). If true, send this record through the named protected queue; the receiver handles it later.
         if (receiveCommand(command)) messages_.enqueue(command);
     }
-}
-
 }

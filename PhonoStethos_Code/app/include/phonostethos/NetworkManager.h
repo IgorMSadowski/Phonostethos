@@ -53,8 +53,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Declare NetworkManager and its related operations/state.
 class NetworkManager {
 // The class operations callable by other code.
@@ -135,4 +133,3 @@ private:
     static void* threadEntry(void* context);
 
 };
-}

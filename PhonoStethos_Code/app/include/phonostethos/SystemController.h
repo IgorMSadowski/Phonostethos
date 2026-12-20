@@ -97,8 +97,6 @@ struct udev_monitor;
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Main owns the system state; workers report results instead of changing that state.
 // Declare SystemController and its related operations/state.
 class SystemController {
@@ -361,4 +359,3 @@ private:
     void dispatch_deferred_mount();
 
 };
-}

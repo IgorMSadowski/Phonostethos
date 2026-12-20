@@ -60,8 +60,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // ================= SHARED AUDIO SAMPLE BUFFERS ================
 // SystemController owns TWO separate instances of this same class:
 // recording_buffer_: AudioDSP PUSHES processed PCM16 -> FileIO POPS for the WAV.
@@ -327,4 +325,3 @@ private:
     // Consumer may finish after remaining samples drain.
     bool stopped_ = true;
 };
-}

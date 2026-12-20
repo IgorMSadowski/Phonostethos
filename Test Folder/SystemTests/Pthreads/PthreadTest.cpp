@@ -31,8 +31,6 @@
 // Include nanosleep() for a short pause when the buffer is full.
 #include <time.h>
 
-// Allow the names in this namespace without repeating its prefix.
-using namespace phono_app;
 
 // Group the related fields in one plain data record.
 struct Transfer {

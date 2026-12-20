@@ -20,8 +20,6 @@
 // Include C-style file/console formatting used by this file.
 #include <cstdio>
 
-// Allow the names in this namespace without repeating its prefix.
-using namespace phono_app;
 
 // Measure output/input RMS after skipping the first half-second of settling.
 static double measure(DspProcessor& dsp, FilterMode mode, double frequency) {

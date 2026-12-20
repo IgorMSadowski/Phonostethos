@@ -38,8 +38,6 @@
 // Include variable-size byte frames and archive entry lists.
 #include <vector>
 
-// Allow the names in this namespace without repeating its prefix.
-using namespace phono_app;
 
 static bool wait_result(CommandQueue& queue, WorkerResultCode code, uint32_t operation) {
     // Initialize deadline to std::chrono::steady_clock::now() + std::chrono::seconds(5).

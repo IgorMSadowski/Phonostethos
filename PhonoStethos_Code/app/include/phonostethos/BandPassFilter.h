@@ -56,7 +56,6 @@
 
 using namespace std;
 
-namespace phono_app { 
 // One biquad is a second-order IIR filter. It remembers two previous inputs
 // and two previous outputs, so each new sample can be processed immediately.
 // Declare BiquadFilter and its related operations/state.
@@ -244,4 +243,3 @@ private:
     // Declare low pass second for this class instance.
     BiquadFilter low_pass_second_;
 };
-}

@@ -23,23 +23,20 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Declare running for this operation.
 atomic<bool> running{true};
-}
 
-// Keep these declarations in the project namespace and avoid global name collisions.
+// Keep these helpers local to this source file.
 namespace {
 /* API: signal
  * Documentation: https://man7.org/linux/man-pages/man2/signal.2.html
  * Register the SIGINT/SIGTERM service-stop callback. The callback only requests stop; ordinary code performs worker/resource teardown.
  */
-// Publish the new shared void handle signal(int) { phono app::running value atomically.
-void handle_signal(int) { phono_app::running.store(false); }
+// Request shutdown by clearing the shared running flag.
+void handle_signal(int) { running.store(false); }
 
 // Declare show help for this operation.
-bool parse_options(int argc, char** argv, phono_app::Options& options, bool& show_help) {
+bool parse_options(int argc, char** argv, Options& options, bool& show_help) {
     // Visit the specified items/indexes in order.
     for (int i = 1; i < argc; ++i) {
         // Initialize arg to argv[i].
@@ -150,7 +147,7 @@ bool parse_options(int argc, char** argv, phono_app::Options& options, bool& sho
 // Start the program and hand execution to the application controller or GUI framework.
 int main(int argc, char** argv) {
     // Declare options for this operation.
-    phono_app::Options options;
+    Options options;
     // Initialize show help to false.
     bool show_help = false;
     // Test the condition !parse_options(argc, argv, options, show_help).
@@ -168,7 +165,7 @@ int main(int argc, char** argv) {
     // Call signal with the arguments shown here.
     signal(SIGTERM, handle_signal);
 
-    phono_app::SystemController runtime(options);
+    SystemController runtime(options);
     // Test the condition !runtime.initSystem().
     if (!runtime.initSystem()) {
         // Return 1 to the caller.

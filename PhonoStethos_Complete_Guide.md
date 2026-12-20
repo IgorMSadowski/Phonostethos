@@ -62,16 +62,16 @@ options to override them.
 
 ### Namespaces
 
-A **namespace** groups names to avoid collisions. For example,
-`phono_app::AudioEngine` means the `AudioEngine` declared in `phono_app`.
+A **namespace** groups names to avoid collisions. The application classes
+(e.g. `AudioEngine` and `CircularBuffer`) are declared directly.
 `std` is the C++ standard-library namespace, containing `string`, `vector`,
 `mutex`, `thread`, and other standard types.
 
 Many current C++ files contain `using namespace std;`, so they can write
 `string` rather than `std::string`. This also imports standard-library names
 into the current scope; in a header it affects files that include that header,
-too. `using namespace phono_app;` in a `.cpp` has the analogous effect for the
-application namespace.
+too. The network protocol uses the namespace `phono::protocol`. A namespace
+without a name in a source file gives its helpers file-local visibility.
 
 ### Types and values
 

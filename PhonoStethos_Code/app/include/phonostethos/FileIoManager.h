@@ -66,8 +66,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // FileIO worker: owns WAV handles, storage checks, archive operations and eject.
 // Declare FileIoManager and its related operations/state.
 class FileIoManager {
@@ -242,4 +240,3 @@ private:
     static void* threadEntry(void* context);
 
 };
-}

@@ -99,8 +99,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Defined with the helpers below.
 static bool compare_file_names(const phono::protocol::FileEntry& first,
                                const phono::protocol::FileEntry& second);
@@ -2396,7 +2394,4 @@ static bool compare_file_names(const phono::protocol::FileEntry& first,
                                const phono::protocol::FileEntry& second) {
     // Return first.basename < second.basename to the caller.
     return first.basename < second.basename;
-}
-
-
 }

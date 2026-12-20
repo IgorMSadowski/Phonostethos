@@ -32,8 +32,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 
 // ==================== OBJECT SETUP ====================
 
@@ -215,7 +213,4 @@ void DspProcessor::filter_limits(unsigned mode, double& low, double& high) {
         // Set high to 1000.0.
         high = 1000.0;
     }
-}
-
-
 }

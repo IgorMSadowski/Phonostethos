@@ -42,8 +42,6 @@
 // Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono_app {
 // Declare DspProcessor and its related operations/state.
 class DspProcessor {
 // The class operations callable by other code.
@@ -104,4 +102,3 @@ private:
     static void filter_limits(unsigned mode, double& low, double& high);
 
 };
-}
