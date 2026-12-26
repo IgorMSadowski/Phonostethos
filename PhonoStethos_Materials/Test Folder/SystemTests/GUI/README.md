@@ -2,16 +2,13 @@
 
 ## Automatic Dart protocol tests on the laptop
 
-Run once from the Flutter project to obtain its dependencies, then use this folder's launcher:
+From the project root, run:
 
 ```sh
-cd /home/igor/Documents/Phonostethos/PhonoStethos_Code/gui/phonostethos_gui
-flutter pub get
-cd /home/igor/Documents/Phonostethos
 sh "PhonoStethos_Materials/Test Folder/SystemTests/GUI/run.sh"
 ```
 
-The launcher runs the actual `PhonoStethos_Materials/Test Folder/AutomatedGUI/protocol_test.dart`, using the actual Dart protocol implementation. Expected: seven tests pass. They cover five-byte command encoding, fragmented frames, State layout, integer/fractional gains, archive file IDs, binary floats and invalid frame rejection. The Pi and server are not needed.
+The `AutomatedGUI/pubspec.yaml` declares a local dependency on the Flutter application. Flutter resolves its packages and runs `AutomatedGUI/protocol_test.dart`. Expected: seven tests pass. They cover five-byte command encoding, fragmented frames, State layout, integer/fractional gains, archive file IDs, binary floats and invalid frame rejection. The Pi and server are not needed.
 
 ## Visible dashboard checks with the real Pi
 

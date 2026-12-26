@@ -17,4 +17,4 @@ ctest --test-dir PhonoStethos_Code/app/build-host --output-on-failure
 
 The full native server suite requires ALSA, FFTW3f, libsndfile and libudev development packages. To run the four pure C++ tests without these libraries, add `-DPHONO_BUILD_SERVER=OFF` to CMake.
 
-For Raspberry Pi diagnostics, run `make -C "PhonoStethos_Materials/Test Folder/HardwareTests"` and `make -C "PhonoStethos_Materials/Test Folder/SystemTests"`. For the GUI protocol tests, obtain Flutter dependencies in the GUI source directory and run `sh "PhonoStethos_Materials/Test Folder/SystemTests/GUI/run.sh"` from the project root.
+For Raspberry Pi diagnostics, run `make -C "PhonoStethos_Materials/Test Folder/HardwareTests"` and `make -C "PhonoStethos_Materials/Test Folder/SystemTests"`. For the GUI protocol tests, run `sh "PhonoStethos_Materials/Test Folder/SystemTests/GUI/run.sh"` from the project root.

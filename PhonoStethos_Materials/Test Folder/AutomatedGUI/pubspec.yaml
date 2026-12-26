@@ -1,0 +1,17 @@
+name: phonostethos_gui_tests
+description: Private automated tests for the PhonoStethos Flutter client.
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  phonostethos:
+    path: ../../../PhonoStethos_Code/gui/phonostethos_gui
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
