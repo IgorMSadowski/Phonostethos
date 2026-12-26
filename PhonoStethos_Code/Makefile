@@ -14,7 +14,8 @@ configure:
 	cmake -S app -B $(BUILD_DIR) \
 		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN_FILE) \
 		-DBUILDROOT_DIR=$(BUILDROOT_DIR) \
-		-DCMAKE_BUILD_TYPE=Release
+		-DCMAKE_BUILD_TYPE=Release \
+		-DBUILD_TESTING=OFF
 
 build: configure
 	cmake --build $(BUILD_DIR) --parallel

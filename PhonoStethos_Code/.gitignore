@@ -11,3 +11,8 @@ kernel-driver/Module.symvers
 kernel-driver/modules.order
 gui/phonostethos_gui/.dart_tool/
 gui/phonostethos_gui/build/
+
+app/build-host/
+kernel-driver/.*.cmd
+kernel-driver/build/
+gui/phonostethos_gui/linux/flutter/ephemeral/

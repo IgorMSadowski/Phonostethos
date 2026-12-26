@@ -1,0 +1,650 @@
+PHONOSTETHOS — CHECKLIST COMPLETA DE REVISÃO
+====================================================================
+
+Objetivo: conseguir explicar todas as linhas do código, as decisões do
+projeto, os fluxogramas, as APIs, a compilação, a instalação e os testes.
+
+Os caminhos neste documento são relativos à pasta:
+  /home/igor/Documents/Phonostethos/
+
+Começa na sessão 01. A ordem segue as dependências do sistema, do
+componente mais isolado aos seus testes e à integração na aplicação.
+Substitui [ ] por [x] quando conseguires explicar o conteúdo por palavras
+tuas. Divide as sessões mais extensas por funções.
+
+MÉTODO DE ESTUDO PARA TODAS AS SESSÕES
+--------------------------------------------------------------------
+Cada sessão fica dividida em blocos pequenos, pela ordem abaixo:
+    1. Matéria da cadeira: aprender os conceitos desde a base.
+    2. C/C++ (ou linguagem usada): explicar a sintaxe e conceitos novos
+       com exemplos pequenos antes de os encontrar no código real.
+    3. APIs e hardware: perceber como funcionam, quem as fornece,
+       parâmetros, resultados, unidades, efeitos e erros.
+    4. Código das aulas/slides: relacionar com a teoria e comparar
+       o exemplo do professor com o PhonoStethos, quando aplicável.
+    5. Código do PhonoStethos: ler linha a linha, por blocos curtos.
+    6. Exercício de compreensão: seguir valores concretos e desenhar
+       o fluxo. Só depois de esclarecer dúvidas avançar para o bloco
+       seguinte.
+    7. Compilação e teste do componente já compreendido.
+
+[ ] Ler a matéria do professor relevante e apontar a página/slide usado.
+[ ] Distinguir conceito teórico, sintaxe da linguagem, API e código do projeto.
+[ ] Explicar por palavras próprias cada conceito novo, mesmo que seja básico.
+[ ] Para cada API, saber onde está declarada, a assinatura, os argumentos,
+    o valor de retorno, os efeitos e um pequeno exemplo de utilização.
+[ ] Comparar com os exemplos das aulas e justificar as adaptações do projeto.
+[ ] Verificar o bloco atual com perguntas/exercícios antes de avançar.
+
+MÉTODO A REPETIR EM CADA FICHEIRO
+--------------------------------------------------------------------
+[ ] Explicar a responsabilidade do ficheiro e quem o utiliza.
+[ ] Explicar cada #include, #define, struct, enum, classe e variável.
+[ ] Explicar os tipos, apontadores, referências, const e static usados.
+[ ] Ler primeiro o .h, quando existir, e depois o .cpp correspondente.
+[ ] Explicar cada função: parâmetros, retorno, lógica e chamadas.
+[ ] Identificar cada API externa: argumentos, efeitos e erros possíveis.
+[ ] Descrever os dados antes e depois de cada operação.
+[ ] Identificar a thread que executa cada função e quem protege os dados.
+[ ] Perceber cada if, else, switch, for, while, return e caminho de erro.
+[ ] Identificar quem cria, utiliza e liberta cada recurso.
+[ ] Comparar os nomes e o fluxo com o relatório e o Draw.io.
+[ ] Executar ou compreender o teste correspondente e o resultado esperado.
+[ ] Fechar o ficheiro e explicar o seu funcionamento sem consultar o código.
+
+Materiais de apoio:
+    Slides principais do professor:
+    /home/igor/Documents/MEEIC/(25-26) Embeded Systems/1st Semester/Slides/
+    Slides complementares:
+    /home/igor/Documents/MEEIC/Extra/
+    Código das aulas:
+    /home/igor/Documents/MEEIC/(25-26) Embeded Systems/1st Semester/Class Code/
+
+    As referências aos PDFs nas sessões abaixo indicam a matéria que
+    devemos consultar. Os números de páginas serão confirmados durante
+    cada sessão, usando a página do visualizador do PDF.
+
+[ ] PhonoStethos_Complete_Guide.md
+[ ] phonostethos_cheatsheet.md
+[ ] PhonoStethos_Materials/Documentation/Code/CODE_GUIDE.md
+[ ] PhonoStethos_Materials/Documentation/Code/DESIGN_CODE_MAP.md
+[ ] PhonoStethos_Materials/Documentation/Code/REPORT_ALIGNMENT.md
+[ ] PhonoStethos_Materials/Documentation/Code/DEPLOYMENT.md
+[ ] PhonoStethos_Materials/Documentation/Code/PI_TUTORIAL.md
+[ ] PhonoStethos_Materials/Drawio/PhonoStethos-Implementation-Continuous-CodeAligned.drawio
+
+====================================================================
+PARTE A — PRIMEIROS MÓDULOS E COMPILAÇÃO
+====================================================================
+
+01. Device driver em C — estudar primeiro o componente
+
+    01A. Matéria fundamental: Linux, processos e dispositivos.
+[ ] O que é um sistema operativo e o que é o kernel.
+[ ] Hardware, CPU, programa, processo, kernel space e user space.
+[ ] O que é um device driver; built-in e loadable kernel module.
+[ ] Character, block e network devices, com exemplos reais.
+[ ] Diferença entre enviar bytes, aceder a blocos e transmitir pacotes.
+[ ] O que é um ficheiro especial de dispositivo; papel de /dev e /sys.
+[ ] O que é uma system call, API de biblioteca e função do driver.
+[ ] VFS, file descriptor, major/minor e associação entre as operações.
+[ ] Ciclo de vida do módulo: insmod, module_init, uso, rmmod, module_exit.
+[ ] Identificar o device driver, LedTest e LedDriver.cpp e as suas ligações.
+
+    Slides para 01A:
+[ ] 17 - Linux Device Drivers.pdf, pp. 1–12 (teoria), 13–16 (módulo),
+    19–21 (números do dispositivo e file_operations).
+[ ] DdriverV2.1.0.3.pdf, pp. 38–40 (major/minor, /dev, cdev).
+
+    01B. Fundamentos C e hardware, antes de ler o driver.
+[ ] C: tipo, variável, declaração, definição, parâmetros e return.
+[ ] C: #include, #define, header guard, static, const e funções.
+[ ] C: struct, array, memória, endereço, apontador, &, *, -> e NULL.
+[ ] Binário, hexadecimal, unsigned, AND/OR/NOT, shift e máscaras.
+[ ] GPIO, pino BCM vs número de pino físico, input/output, HIGH/LOW.
+[ ] Registos de hardware, MMIO, endereço físico/virtual e offsets.
+[ ] Dados do user space e kernel space; copy_from_user e erros negativos.
+[ ] Concorrência, mutex, região crítica e callbacks.
+[ ] Ciclo de vida de recursos, códigos de erro e limpeza em caso de falha.
+[ ] Relacionar C com o futuro wrapper C++: struct, funções e tipos
+    usados pelo driver; classe, objetos e métodos serão aprofundados
+    na sessão 03.
+
+    Slides para 01B:
+[ ] DdriverV2.1.0.3.pdf, pp. 10–20 (I/O memory), 22–33 (GPIO),
+    47–54 (exemplo de driver) e 55–64 (API de acesso a registos).
+
+    Referência das aulas:
+    /home/igor/Documents/MEEIC/(25-26) Embeded Systems/1st Semester/Class Code/DDrivers/led/
+[ ] utils.h — endereço base e disposição dos registos GPFSEL, GPSET e GPCLR.
+[ ] utils.c — SetGPIOFunction() e SetGPIOOutputValue().
+[ ] ledmodule.c — ciclo de vida do módulo e callbacks do character device.
+[ ] Makefile das aulas — perceber obj-m, led-objs, KDIR e modules.
+[ ] notas_ddriver.txt — compreender o procedimento de carregamento e teste.
+
+    01C. Implementação do PhonoStethos, linha a linha e por blocos.
+[ ] PhonoStethos_Code/kernel-driver/phonostethos_leds.c
+[ ] Linhas 1–52 — comentários, includes Linux, #define, nome do
+    dispositivo e da classe, GPIO_BASE. Comparar com a página 47.
+[ ] Linhas 54–80 — struct GpioRegisters, memória e offsets, endereço
+    físico, apontadores, variáveis static, __iomem, array dos quatro GPIO
+    e DEFINE_MUTEX. Comparar com os registos das páginas 29–33 e 47.
+[ ] Linhas 82–108 — set_gpio_function(): calcular registo e deslocamento,
+    clear dos três bits, aplicar função com AND/OR/NOT e readl/writel.
+    Comparar com SetGPIOFunction() das aulas.
+[ ] Linhas 110–131 — set_led_mask(): converter máscara de quatro bits
+    em escritas GPSET/GPCLR. Comparar com SetGPIOOutputValue() das aulas.
+    Exercício: seguir 0x05 até ao GPIO17 e GPIO24.
+[ ] Linhas 133–150 — led_open(), led_release(), inode, file e private_data.
+[ ] Linhas 153–185 — led_write(), __user, ssize_t, size_t, loff_t,
+    copy_from_user(), validação do byte, erros e mutex do kernel.
+[ ] Linhas 188–199 — struct file_operations, callbacks e THIS_MODULE.
+    Explicar a associação de open/write/close às funções do driver.
+[ ] Linhas 201–305 — led_init(), ioremap(), configuração inicial,
+    major/minor, cdev_init/add, class_create, device_create, tratamento
+    de erros, IS_ERR/PTR_ERR, goto e libertação de recursos.
+[ ] Linhas 307–347 — led_exit(), iounmap(), module_init/module_exit,
+    MODULE_LICENSE, MODULE_DESCRIPTION e MODULE_AUTHOR.
+    01D. Build e ciclo de vida do módulo.
+[ ] PhonoStethos_Code/kernel-driver/Makefile
+[ ] 17 - Linux Device Drivers.pdf, pp. 3 e 26–30 (compilar e testar).
+[ ] DdriverV2.1.0.3.pdf, pp. 45–46 e 53–54.
+    - KDIR, ARCH, CROSS_COMPILE, obj-m, .o, .ko, modules, clean e install.
+    - Explicar o percurso de compilação desde o .c até ao .ko.
+    - Explicar insmod/rmmod, lsmod, dmesg e a criação do dispositivo /dev.
+    - Rever o circuito na protoboard, resistências, transistor e GPIO.
+    - Explicar a sequência completa de carregamento, escrita e remoção.
+
+02. LedTest — testar o componente que aprendeste na sessão 01
+[ ] Matéria antes do código: Processo, argumentos da linha de comandos,
+    exit status, descriptors, sinais, suspensão e temporização.
+[ ] Programação e sintaxe: C: char*, char**, arrays, bool, condições e
+    ciclos, strings, formatação, sinais, callbacks e endereços.
+[ ] Referências a consultar: 17 - Linux Device Drivers.pdf (pp. 6–9,
+    22–25 e teste); notas_ddriver.txt.
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/LEDs/LedTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/LEDs/Makefile
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/LEDs/README.md
+    - C: tipos, int main(), argc/argv, variáveis, funções e valores de retorno.
+    - Linux: open(), write(), close(), descritor e /dev/phonostethos_leds.
+    - Seguir as chamadas até led_open(), led_write() e led_release().
+    - Máscara de bits: AND/OR, shift, representação hexadecimal dos LEDs.
+    - Signal handlers, SIGINT/SIGTERM, sig_atomic_t, nanosleep e limpeza.
+    - Make: variáveis, alvo, dependência, receita, compilação e clean.
+    - Explicar o comando de compilação e o teste de cada LED.
+    - Distinguir o resultado da API da observação dos LEDs físicos.
+    - Saber carregar o driver, executar o teste e interpretar o exit code.
+
+03. LedDriver — wrapper C++ utilizado pela aplicação principal
+[ ] Matéria antes do código: Encapsular o acesso ao dispositivo numa
+    classe; interface .h, implementação .cpp, ciclo de vida e recursos.
+[ ] Programação e sintaxe: C++: class/struct, public/private, ::,
+    construtor/destrutor, lista de inicialização, referência, const,
+    std::string, bool e erros.
+[ ] Referências a consultar: Comparar com ledmodule.c e LedTest.c; usar
+    o diagrama de classes.
+[ ] PhonoStethos_Code/app/include/phonostethos/LedDriver.h
+[ ] PhonoStethos_Code/app/src/LedDriver.cpp
+    - #pragma once, class, public/private, atributos, construtor/destrutor.
+    - :: em C++, referências, strings e utilização do descritor.
+    - openDriver(), writeByte(), closeDriver() e verificação de falhas.
+    - Comparar open/write/close do wrapper com as chamadas do LedTest.
+    - Seguir o percurso desde a máscara enviada pela Main até aos GPIO.
+
+04. Como construímos o projeto
+[ ] Matéria antes do código: Toolchain, ABI, arquitetura, compilação
+    cruzada, processamento, montagem, ligação, kernel e rootfs.
+[ ] Programação e sintaxe: C/C++: includes, headers,
+    declarações/definições, símbolos, funções, bibliotecas e linker;
+    sintaxe Make e CMake.
+[ ] Referências a consultar: 3 - Development Environment.pdf;
+    UsingGNUMake.pdf; Buildroot-RpiV1.3.1.pdf.
+[ ] PhonoStethos_Code/Makefile
+[ ] PhonoStethos_Code/app/CMakeLists.txt
+[ ] PhonoStethos_Code/app/cmake/buildroot-aarch64.cmake
+[ ] PhonoStethos_Materials/Archive/DeviceDrivers/DD_AlsaTest/Makefile
+    - Pré-processador, compilador, assembler, linker; .h, .cpp, .o, .so e ELF.
+    - gcc/g++, ARM64 versus x86-64, compilação cruzada, toolchain e sysroot.
+    - Makefile: atribuições, ?=, :=, $@, $<, $(MAKE), tabulação, dependências.
+    - CMake: add_library, add_executable, target_include_directories,
+      find_package, pkg_check_modules, target_link_libraries e CTest.
+    - Explicar cada target do Makefile principal, incluindo build, driver,
+      configure, install e clean, e onde são produzidos os binários.
+    - Localizar no Buildroot dl/, output/build/, output/staging/ e output/target/.
+    - Distinguir headers das bibliotecas compiladas e bibliotecas dinâmicas.
+    - Explicar as ligações a ALSA, FFTW, libsndfile, libudev e pthreads.
+
+====================================================================
+PARTE B — TIPOS DE DADOS E SINCRONIZAÇÃO
+====================================================================
+
+05. Tipos comuns e protocolo de comando
+[ ] Matéria antes do código: Representação da informação em memória,
+    unidades de áudio, estado partilhado e interfaces de comunicação.
+[ ] Programação e sintaxe: C/C++: tipos inteiros, precisão,
+    signed/unsigned, enum class, struct, constantes, arrays, string,
+    atomic e extern.
+[ ] Referências a consultar: Relacionar com os tipos no diagrama de
+    classes e com o protocolo do relatório.
+[ ] PhonoStethos_Code/app/include/phonostethos/RuntimeTypes.h
+[ ] PhonoStethos_Code/app/include/phonostethos/protocol.h
+    - const/constexpr, int16_t, uint8_t, uint32_t, size_t, enum class, struct.
+    - Options, FilterMode, DataPacket, ArchiveIdentity e constantes áudio/FFT.
+    - Atomic running e relação entre declaração extern e definição na Main.
+    - CommandPacket, State, StatusPacket, CommandResult, FileListPacket,
+      FileEntry e tipos de erro. Rever a serialização completa na sessão 14.
+
+06. CircularBuffer
+[ ] Matéria antes do código: Buffers, produtor/consumidor, FIFO,
+    circularidade, concorrência, exclusão mútua e condições de espera.
+[ ] Programação e sintaxe: C++: arrays, referências, apontadores,
+    size_t, modulo, std::min, operações sobre memória e callbacks
+    pthread.
+[ ] Referências a consultar: 11 - Multitasking and Concurrency.pdf; 12 -
+    PThreads Programming.pdf.
+[ ] PhonoStethos_Code/app/include/phonostethos/CircularBuffer.h
+    - Duas instâncias, recordingBuffer e playbackBuffer.
+    - Array PCM16, head/tail/count, capacidade de 4096 amostras e wrap-around.
+    - push/pop, contagem lida de amostras e operação parcial de leitura.
+    - Mutex, condição de espera, clock_gettime, timespec e prazo de espera.
+    - Buffer vazio/cheio, stop, drenagem, EOF, reset e overflow.
+    - Identificar quem produz e consome amostras em cada instância.
+    - Explicar as sequências de lock/unlock e as saídas de erro.
+
+07. Queues
+[ ] Matéria antes do código: Mensagens, filas, FIFO, mailbox, operações
+    bloqueantes, mutex, condição, perda de telemetria e respostas.
+[ ] Programação e sintaxe: C++: std::deque, templates, enums, structs,
+    referências, move, trylock e destruição de recursos.
+[ ] Referências a consultar: 11 - Multitasking and Concurrency.pdf; 12 -
+    PThreads Programming.pdf.
+[ ] PhonoStethos_Code/app/include/phonostethos/Queues.h
+    - std::deque, MainMessage, MessageKind e WorkerResultCode.
+    - CommandQueue: Network/workers -> Main; FIFO, mutex e espera.
+    - ControlReplyQueue: Main -> Network; FIFO de respostas serializadas.
+    - DataQueue: AudioDSP -> Network; visualização mais recente, trylock.
+    - enqueue(), dequeue(), condições de espera e políticas de entrega.
+    - Distinguir estas três filas das mailboxes de um pedido e dos buffers.
+    - Desenhar as setas do task overview e apontar o código de cada uma.
+
+08. Pthreads e scheduling
+[ ] Matéria antes do código: Processo vs thread, scheduler, RTOS/real-
+    time, prioridades, preempção, afinidade, deadlock e sincronização.
+[ ] Programação e sintaxe: C/C++: pthread_t, pthread_attr, argumentos
+    void*, ponteiro para função, atomic, códigos de erro e timespec.
+[ ] Referências a consultar: 1 - Embedded and Real Time Systems.pdf; 11
+    - Multitasking and Concurrency.pdf; 12 - PThreads Programming.pdf.
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/Pthreads/PthreadTest.cpp
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/Pthreads/Makefile
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/Scheduling/SchedulerTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/Scheduling/Makefile
+    - pthread_create/join, argumentos void*, rotina de entrada, mutexes.
+    - pthread_cond_signal, pthread_cond_timedwait, reavaliação da condição.
+    - SCHED_FIFO, SCHED_OTHER, prioridades, afinidade a cores e permissões.
+    - Explicar os testes, as mensagens e a diferença entre laptop e Pi.
+
+====================================================================
+PARTE C — ÁUDIO E DSP
+====================================================================
+
+09. ALSA: conhecer a API e o componente antes de executar os testes
+[ ] Matéria antes do código: Áudio analógico/digital, ADC/DAC, PCM,
+    amostragem, resolução, canais, relógios e buffering de áudio.
+[ ] Programação e sintaxe: C/C++: buffers PCM, arrays, int16_t,
+    apontadores, tipos ALSA, retorno de contagem, tratamento de erro.
+[ ] Referências a consultar: 5 - DSoundRecorder.pdf; documentação ALSA e
+    exemplo AlsaTest.
+[ ] PhonoStethos_Code/app/include/phonostethos/AudioEngine.h (ALSA)
+[ ] PhonoStethos_Code/app/src/AudioEngine.cpp (initAlsa, configure_pcm,
+    readFrames, writeFrames e recover_pcm; revisão completa na sessão 12)
+[ ] PhonoStethos_Materials/Archive/DeviceDrivers/DD_AlsaTest/AlsaTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/ALSA/AlsaTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/ALSA/Makefile
+    - PCM capture/playback, snd_pcm_t, dispositivo, HW params e SW params.
+    - Formato PCM16 mono, 8000 Hz, amostras, frames, períodos, buffers.
+    - snd_pcm_open/readi/writei/prepare/drain/drop/recover/close conforme usados.
+    - Retorno em frames, leituras/escritas parciais, underrun/overrun/XRUN.
+    - Seguir as amostras do microfone até aos auscultadores.
+
+10. Filtros
+[ ] Matéria antes do código: Frequência, espectro, resposta de um
+    filtro, IIR/biquad, ordem, Q, corte, estabilidade e cascata.
+[ ] Programação e sintaxe: C++: float/double, operações matemáticas,
+    constantes, estado de objetos, configuração e métodos.
+[ ] Referências a consultar: Audio EQ Cookbook e folha de resposta dos
+    filtros do projeto.
+[ ] PhonoStethos_Code/app/include/phonostethos/BandPassFilter.h
+    - BiquadFilter, estados anteriores, equação de diferenças.
+    - Audio EQ Cookbook: w0, alpha, Q, b0/b1/b2 e a0/a1/a2.
+    - Normalização por a0, diferença HPF/LPF, cascata e Q Butterworth.
+    - Modos GENERAL/HEART/LUNG e frequências de corte.
+    - Ler a referência e a folha dos filtros e explicar a resposta em frequência.
+
+11. DspProcessor
+[ ] Matéria antes do código: DSP, ganho, saturação, Fourier, frequência
+    de Nyquist, bins, janela e escala dBFS.
+[ ] Programação e sintaxe: C/C++: arrays, apontadores, tipos FFTW,
+    memória, normalização, loops e conversão de tipos.
+[ ] Referências a consultar: 5 - DSoundRecorder.pdf; documentação FFTW e
+    testes do projeto.
+[ ] PhonoStethos_Code/app/include/phonostethos/DspProcessor.h
+[ ] PhonoStethos_Code/app/src/DspProcessor.cpp
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/FFTW/FftwTest.c
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/FFTW/Makefile
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/DSP/DspTest.cpp
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/DSP/Makefile
+    - initialize(), reset(), applyBandpass(), applyGainWithLimiter(), computeFFT().
+    - Conversão PCM16/float, ganho, atenuação, saturação e limitação.
+    - DFT/FFT, janela Hann, resolução em Hz, bins da FFT real, magnitude.
+    - Plano FFTW single precision, buffers, execução e libertação.
+    - Cálculo do espectro e diferença entre magnitude e dBFS.
+    - Explicar o teste dos tons, filtro, ganho e bin de 500 Hz.
+
+12. AudioDSP: thread inteira
+[ ] Matéria antes do código: Thread de tempo real, fluxo de amostras,
+    relógios independentes, mailbox, sincronização e recuperação.
+[ ] Programação e sintaxe: C++: classe, referências a objetos, Request,
+    atomic, enum, buffers, rotina de entrada, retornos e helpers.
+[ ] Referências a consultar: 11 - Multitasking and Concurrency.pdf; 12 -
+    PThreads Programming.pdf; documentação ALSA.
+[ ] PhonoStethos_Code/app/include/phonostethos/AudioEngine.h
+[ ] PhonoStethos_Code/app/src/AudioEngine.cpp
+    - Começar pelo construtor, atributos e Request/RequestKind da mailbox.
+    - initAlsa, readFrames/writeFrames e configure_pcm/recover_pcm.
+    - start(), threadEntry(), set_audio_thread_policy(), run(), stop().
+    - request(), take_request(), apply_request(), post_result().
+    - Percurso de auscultação ao vivo, filtro e ganho, escrita nos auscultadores.
+    - Percurso de gravação e push no recordingBuffer.
+    - Percurso de playback, pop do playbackBuffer, suspensão/resumo do microfone,
+      underflow, EOF e aplicação do ganho também à reprodução.
+    - publish_visualization(), DataQueue e erros enviados à Main.
+    - Traçar cada ramo do fluxograma th_AudioDSP, incluindo helpers.
+
+====================================================================
+PARTE D — USB, FICHEIROS E NETWORK
+====================================================================
+
+13. FileIO: thread inteira
+[ ] Matéria antes do código: Sistema de ficheiros, FAT32, WAV/PCM,
+    dispositivos USB, montagem, persistência, EOF e concorrência.
+[ ] Programação e sintaxe: C/C++: ficheiros, paths, libsndfile,
+    sf_count_t, structs, stat, apontadores, retornos, buffers e
+    mutex/condition.
+[ ] Referências a consultar: 17 - Linux Device Drivers.pdf
+    (dispositivos); documentação libsndfile e libudev.
+[ ] PhonoStethos_Code/app/include/phonostethos/FileIoManager.h
+[ ] PhonoStethos_Code/app/src/FileIoManager.cpp
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/USB/UsbTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/USB/Makefile
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/Udev/UdevTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/Udev/Makefile
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/FileIO/FileIOTest.cpp
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/FileIO/Makefile
+    - libsndfile: SNDFILE, SF_INFO, sf_count_t, abrir/ler/escrever/fechar WAV.
+    - openRecordFile, openPlaybackFile, writeChunk/readChunk, closeFile.
+    - getFileList, deleteRecordFile, ejectStorage.
+    - FAT32, mountpoint /media/usb_storage, montagem, sync e umount.
+    - Filename, arquivo, ID e ArchiveIdentity, same_file(), storage_available().
+    - Request e RequestKind, mailbox, take_request, timeout de 10 ms,
+      process_request, finish_recording e prepare_playback.
+    - pop de gravação, push de playback, EOF, drenagem e erro de escrita.
+    - Notificação de resultados, armazenamento retirado e operações pendentes.
+    - Traçar os fluxos completos de gravação, playback, delete e safe eject.
+
+14. Protocolo binário
+[ ] Matéria antes do código: Protocolo de aplicação, serialização,
+    framing, representação binária, endianness e validação.
+[ ] Programação e sintaxe: C/C++: uint8_t/uint32_t, bytes, shifts,
+    conversões, vector, ponteiros, memcpy e funções htonl/ntohl.
+[ ] Referências a consultar: 13 - TCP IP.pdf; protocolo do relatório.
+[ ] PhonoStethos_Code/app/include/phonostethos/protocol.h (revisão completa)
+[ ] PhonoStethos_Code/app/src/protocol.cpp
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/Protocol/ProtocolTest.cpp
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/Protocol/Makefile
+    - Integer/float, bytes, big-endian, shifts, htonl/ntohl e funções do protocolo.
+    - Construção/decodificação do comando de 5 bytes e frames de resposta.
+    - Layout de status, state, command result, arquivo paginado e visualização.
+    - Códigos dos comandos, códigos de ganho e validação.
+    - Tamanho lógico de cada pacote, headers e payload.
+    - Explicar os testes de serialização, validação e dados inválidos.
+
+15. Network: thread inteira
+[ ] Matéria antes do código: Rede, IP, porta, cliente/servidor, TCP como
+    fluxo de bytes, ligação, bloqueio, timeout e erros.
+[ ] Programação e sintaxe: C/C++: sockets, sockaddr_in,
+    apontadores/casts, errno, send/recv, offsets, loops, buffers e
+    pthreads.
+[ ] Referências a consultar: 13 - TCP IP.pdf; exemplos TCP das aulas.
+[ ] PhonoStethos_Code/app/include/phonostethos/NetworkManager.h
+[ ] PhonoStethos_Code/app/src/NetworkManager.cpp
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/TCP/TcpTest.c
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/TCP/Makefile
+    - Pi = servidor; GUI = cliente; socket TCP, IP 10.42.0.3 e porta 8080.
+    - socket(), bind(), listen(), accept(), send(), recv(), close(), timeouts.
+    - Inicialização, thread, ligação/reconexão e tratamento de clientes.
+    - Enviar respostas da ControlReplyQueue e frames da DataQueue.
+    - offset de envio parcial, receção fragmentada, posição dos bytes e erros.
+    - CommandQueue e entrega dos comandos à Main.
+    - Seguir o fluxograma th_Network desde accept até ao próximo comando.
+
+====================================================================
+PARTE E — MAIN, INTEGRAÇÃO E ARRANQUE
+====================================================================
+
+16. Main: entrada do executável
+[ ] Matéria antes do código: Execução de um processo Linux, argumentos,
+    sinais, estados de saída e inicialização de recursos.
+[ ] Programação e sintaxe: C++: main, argc/argv, parse, string,
+    referências, atomic, namespace local, construtor e return.
+[ ] Referências a consultar: Extra - Daemons.pdf; 4 - Embedded Systems
+    Startup.pdf.
+[ ] PhonoStethos_Code/app/src/main.cpp
+    - argc, argv, parse_options(), Options, defaults e argumentos.
+    - running, signal(), SIGINT/SIGTERM, handle_signal().
+    - Criar SystemController, initSystem(), run() e valores de retorno.
+
+17. SystemController: th_Main
+[ ] Matéria antes do código: Arquitetura, FSM, eventos, estados,
+    controlo assíncrono, responsabilidades, sincronização e testes de
+    integração.
+[ ] Programação e sintaxe: C++: classe, composição, referências, enum,
+    switch, mensagens, atomic, mutex, operação pendente, helpers e
+    erros.
+[ ] Referências a consultar: 2 - Real-Time Design and Development.pdf;
+    10 - AlgorithmicBehavioralModeling.pdf; 11 - Multitasking and
+    Concurrency.pdf.
+[ ] PhonoStethos_Code/app/include/phonostethos/SystemController.h
+[ ] PhonoStethos_Code/app/src/SystemController.cpp
+    - Ordem de leitura: atributos/structs/enums -> construtor -> initSystem
+      -> run -> processCommand/processMessage -> métodos de cada operação.
+    - Threads, objetos e referências que Main possui e partilha.
+    - Consumo da CommandQueue e despacho de MainMessage.
+    - Alteração de modo/ganho e atualização de LEDs.
+    - Start/stop de gravação; start/stop de playback; archive, delete e eject.
+    - Pedidos da Main às mailboxes e caminho dos resultados dos workers.
+    - PendingOperation, operation_id, WorkflowStage, transições e conclusão.
+    - Pedidos retidos, entrega posterior, falhas e limpeza de operações.
+    - Udev monitor, alteração de armazenamento e notificações.
+    - Status/State/CommandResult e ControlReplyQueue.
+    - Explicar a FSM e seguir cada show/hide/enable da GUI até à causa na Main.
+    - Ler todos os helpers no fim do .cpp, incluindo resultados e erros.
+    - Desenhar a sequência de gravação, playback/EOF, mudança de modo e eject.
+
+18. Instalação, udev e serviço
+[ ] Matéria antes do código: Boot, init, processos em background,
+    serviços, PID, sinais, permissões, udev e montagem.
+[ ] Programação e sintaxe: Shell: shebang, variáveis, argumentos,
+    case/if, testes, pipes, redirecionamentos e códigos de saída.
+[ ] Referências a consultar: 4 - Embedded Systems Startup.pdf; Extra -
+    Daemons.pdf; 17 - Linux Device Drivers.pdf.
+[ ] PhonoStethos_Code/kernel-driver/deploy/S90phonostethos
+[ ] PhonoStethos_Code/kernel-driver/deploy/phonostethos-usb-mount
+[ ] PhonoStethos_Code/kernel-driver/deploy/users.txt
+[ ] PhonoStethos_Code/kernel-driver/phonostethos-leds.rules
+[ ] PhonoStethos_Code/kernel-driver/phonostethos-usb.rules
+    - Shell: shebang, variáveis, testes, case, argumentos, redirecionamentos.
+    - Arranque Buildroot/BusyBox, init, scripts Sxx, serviço em background.
+    - PID/PIDFILE, logs, permissões, processos e sinais.
+    - Carregamento do módulo, regras udev e criação de /dev.
+    - Diretório de armazenamento, montagem e desmontagem da pen.
+    - Explicar onde cada ficheiro é instalado e quem o executa.
+
+19. Buildroot e configurações fora da pasta do projeto
+[ ] Matéria antes do código: Bootloader, kernel, rootfs, Buildroot, USB
+    gadget, rede, SSH e sincronização do relógio.
+[ ] Programação e sintaxe: Shell/configuração e Python: interfaces,
+    endereços, sockets TCP, RFC 868 e struct.pack, serviço e tratamento de
+    erro.
+[ ] Referências a consultar: 4 - Embedded Systems Startup.pdf;
+    Buildroot-RpiV1.3.1.pdf; BuildrootDirs.V1.pdf; 13 - TCP IP.pdf.
+    Base: /home/igor/buildroot/buildroot-2026.08/
+[ ] .config — opções efetivamente usadas, arquitetura, kernel e pacotes.
+[ ] board/phonostethos/config.txt — configuração de boot.
+[ ] board/phonostethos/cmdline.txt — argumentos do kernel.
+[ ] board/phonostethos/post-build.sh — alterações do sistema de ficheiros.
+[ ] board/phonostethos/rootfs_overlay/etc/modules
+[ ] board/phonostethos/rootfs_overlay/etc/asound.conf
+[ ] board/phonostethos/rootfs_overlay/etc/dhcpcd.conf
+[ ] board/phonostethos/rootfs_overlay/etc/network/interfaces
+[ ] board/phonostethos/rootfs_overlay/etc/init.d/S11gadget
+[ ] board/phonostethos/rootfs_overlay/etc/ssh/sshd_config
+    - Entender o overlay, boot, kernel, rootfs, g_ether e USB OTG.
+    - IPs estáticos, usb0, MACs, configuração ALSA e transferência por SSH.
+    - Compilar Buildroot, instalar a aplicação e compreender o sdcard.img.
+[ ] /home/igor/.local/share/phonostethos-clock/serve-usb-time.py
+[ ] /home/igor/.config/systemd/user/phonostethos-time-server.service
+[ ] /home/igor/Documents/Codex/2026-12-02/outputs/abrir-phonostethos.sh
+    - Explicar a sincronização do relógio e o serviço systemd do portátil.
+    - Saber iniciar a aplicação, ligação USB e recuperar o acesso à Pi.
+
+====================================================================
+PARTE F — GUI FLUTTER
+====================================================================
+
+20. Dependências e protocolo Dart
+[ ] Matéria antes do código: Cliente/servidor, dependências, protocolo
+    binário, eventos assíncronos e representação de dados.
+[ ] Programação e sintaxe: Dart: variáveis, classes, tipos, null safety,
+    listas, ByteData, Uint8List, async/await e enums.
+[ ] Referências a consultar: 13 - TCP IP.pdf; protocolo do relatório e
+    documentação Dart/Flutter.
+[ ] PhonoStethos_Code/gui/phonostethos_gui/pubspec.yaml
+[ ] PhonoStethos_Code/gui/phonostethos_gui/pubspec.lock
+[ ] PhonoStethos_Code/gui/phonostethos_gui/lib/protocol.dart
+    - Dart: classes, métodos, tipos, null safety, final/const, listas e enums.
+    - Dependências Flutter, fl_chart, ByteData, Uint8List e endianness.
+    - Descodificar pacotes, FrameDecoder, mensagens e códigos de comando.
+    - Explicar diferenças entre chamadas TCP e lógica de parsing.
+
+21. Dashboard e toda a lógica gráfica
+[ ] Matéria antes do código: GUI orientada a eventos, estado,
+    renderização, eventos do utilizador, streaming e visualização de
+    sinais.
+[ ] Programação e sintaxe: Dart/Flutter: widgets, state, setState,
+    funções, callbacks, Future, Stream, listas, layout e fl_chart.
+[ ] Referências a consultar: Fluxogramas da GUI, documentação Flutter e
+    fl_chart.
+[ ] PhonoStethos_Code/gui/phonostethos_gui/lib/main.dart
+    - runApp, MaterialApp, StatelessWidget/StatefulWidget, State e setState.
+    - initState, dispose, ligações assíncronas, Future, Stream e Socket.
+    - _handleMessage, _handleCommandResult, _updateArchive e _request.
+    - Estado confirmado pelo servidor, pedido pendente, controlos e erros.
+    - _buildListeningTab, ganho, mudança de modo, gravação e playback.
+    - _buildArchiveTab, seleção, paginação, delete e confirmação.
+    - _updatePlots: pontos waveform, frequência, magnitude, dBFS, suavização
+      do espectro e retenção de picos. _chartPanel e fl_chart.
+    - Explicar os dois fluxogramas da GUI e o fluxograma de FFT.
+
+22. Arranque e compilação Flutter/Linux
+[ ] Matéria antes do código: Ciclo de construção de uma aplicação
+    Flutter/Linux, runner, plugins, dependências e binário nativo.
+[ ] Programação e sintaxe: C++ do runner: includes, classe, apontadores,
+    callbacks GTK; Shell, YAML e sintaxe CMake.
+[ ] Referências a consultar: Documentação Flutter/Linux, 3 - Development
+    Environment.pdf e UsingGNUMake.pdf.
+[ ] PhonoStethos_Code/gui/phonostethos_gui/flutterrun.sh
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/main.cc
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/my_application.h
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/my_application.cc
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/CMakeLists.txt
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/flutter/CMakeLists.txt
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/flutter/generated_plugins.cmake
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/flutter/generated_plugin_registrant.h
+[ ] PhonoStethos_Code/gui/phonostethos_gui/linux/flutter/generated_plugin_registrant.cc
+    - flutter pub get, flutter run, flutter build, runner Linux, janela GTK.
+    - Explicar a ligação do runner C++ ao motor Flutter e ao código Dart.
+    - Entender a geração dos ficheiros de registo de plugins e CMake.
+
+====================================================================
+PARTE G — TESTES E REVISÃO FINAL
+====================================================================
+
+23. Testes e scripts de integração
+[ ] Matéria antes do código: Verificação e validação, unidade,
+    integração, teste de sistema, hardware, requisito e resultados
+    observáveis.
+[ ] Programação e sintaxe: C/C++: assert, testes, contagens e condições;
+    Python, Dart e Shell usados pelos scripts de teste.
+[ ] Referências a consultar: 2 - Real-Time Design and Development.pdf e
+    test cases/dry runs do relatório.
+[ ] PhonoStethos_Materials/Test Folder/AutomatedBackend/architecture_test.cpp
+[ ] PhonoStethos_Materials/Test Folder/AutomatedBackend/band_pass_filter_test.cpp
+[ ] PhonoStethos_Materials/Test Folder/AutomatedBackend/pthread_sync_test.cpp
+[ ] PhonoStethos_Materials/Test Folder/AutomatedBackend/protocol_test.cpp
+[ ] PhonoStethos_Materials/Test Folder/AutomatedBackend/runtime_test.cpp
+[ ] PhonoStethos_Materials/Test Folder/AutomatedBackend/controller_tcp_test.py
+[ ] PhonoStethos_Materials/Test Folder/AutomatedGUI/protocol_test.dart
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/Makefile
+[ ] PhonoStethos_Materials/Test Folder/HardwareTests/package_pi.sh
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/Makefile
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/run_checks.sh
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/Controller/run.sh
+[ ] PhonoStethos_Materials/Test Folder/SystemTests/GUI/run.sh
+    - Explicar assert(), inputs, resultado esperado e critério de PASS/FAIL.
+    - Rever as chamadas dos Makefiles principais aos Makefiles dos testes.
+    - Para cada teste saber onde compilar, como executar e o que valida.
+    - Consultar os READMEs dos testes de hardware e de sistema, incluindo
+      ErrorHandling e RecordingPlayback; ligar aos test cases do relatório.
+    - Distinguir testes locais, testes reais de hardware e compilação ARM64.
+
+24. Verificação de compilação e ficheiros gerados
+[ ] Matéria antes do código: Pipeline completo de compilação e
+    instalação; reproduzir artefactos, arquitetura e dependências.
+[ ] Programação e sintaxe: Make/CMake/Kbuild: targets, recipes,
+    variáveis, dependências, flags, caminhos e ficheiros gerados.
+[ ] Referências a consultar: 3 - Development Environment.pdf; 17 - Linux
+    Device Drivers.pdf; UsingGNUMake.pdf.
+[ ] Rever os 16 Makefiles próprios enumerados nesta checklist.
+[ ] Rever os três CMakeLists.txt do projeto, o toolchain .cmake e plugins.
+[ ] Perceber os Makefiles gerados pelo CMake, CMakeCache.txt e link.txt.
+[ ] Perceber os .cmd produzidos pelo Kbuild, Module.symvers, modules.order,
+    .mod.c, .mod.o e .ko. Saber os ficheiros que a compilação gera.
+[ ] Explicar o papel do Makefile principal do Buildroot e dos seus pacotes.
+[ ] Saber encontrar o executável ARM64, o módulo LED e as bibliotecas .so.
+[ ] Saber reconstruir e instalar o projeto num computador e numa Pi.
+
+25. Verificação de compreensão completa
+[ ] Matéria antes do código: Revisão integrada de todos os conceitos da
+    cadeira aplicados ao PhonoStethos.
+[ ] Programação e sintaxe: C, C++, Dart, Python e Shell: explicar o
+    código, os tipos, funções, APIs e decisões de implementação.
+[ ] Referências a consultar: Relatório, apresentações, slides das aulas
+    e fluxogramas.
+[ ] Descrever o sistema desde a alimentação da Pi até à GUI conectada.
+[ ] Explicar o percurso de um sample desde o microfone até aos auscultadores.
+[ ] Explicar o percurso de uma alteração de modo/ganho desde a GUI até AudioDSP.
+[ ] Explicar gravação, stop e fechamento do WAV, playback e retorno a live.
+[ ] Explicar arquivo, delete, ejeção, remoção da pen e reconexão TCP.
+[ ] Explicar cada seta entre as quatro threads e cada mecanismo de sincronização.
+[ ] Mostrar em código as classes, métodos e caixas de cada fluxograma.
+[ ] Explicar todos os estados, erros e recuperação, usando os dry runs.
+[ ] Explicar todos os componentes e APIs usados, com exemplos concretos.
+[ ] Conseguir compilar, transferir, arrancar, testar e explicar os resultados.
+[ ] Fazer uma simulação da apresentação com o relatório e fluxogramas abertos.
+
+REVISÃO CONCLUÍDA QUANDO:
+[ ] Consigo explicar qualquer linha dos ficheiros próprios e a sua razão.
+[ ] Consigo localizar qualquer classe/função mostrada na apresentação.
+[ ] Consigo escrever um exemplo simples de cada API principal.
+[ ] Consigo explicar a compilação, instalação, arranque e teste de cada módulo.
+[ ] Consigo justificar as decisões do projeto e descrever os fluxos completos.

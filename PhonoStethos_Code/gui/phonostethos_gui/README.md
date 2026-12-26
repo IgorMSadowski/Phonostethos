@@ -13,7 +13,6 @@ filenames or list positions in control requests.
 cd PhonoStethos_Code/gui/phonostethos_gui
 flutter pub get
 flutter analyze
-flutter test
 flutter run -d linux
 ```
 

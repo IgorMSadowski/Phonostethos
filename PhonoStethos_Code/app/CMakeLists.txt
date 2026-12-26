@@ -14,30 +14,6 @@ add_library(phonostethos-protocol STATIC src/protocol.cpp)
 target_include_directories(phonostethos-protocol PUBLIC include)
 target_compile_options(phonostethos-protocol PRIVATE -Wall -Wextra -Wpedantic)
 
-include(CTest)
-if(BUILD_TESTING)
-    add_executable(band-pass-filter-test tests/band_pass_filter_test.cpp)
-    target_include_directories(band-pass-filter-test PRIVATE include)
-    target_compile_options(band-pass-filter-test PRIVATE -Wall -Wextra -Wpedantic)
-    add_test(NAME band-pass-filter-test COMMAND band-pass-filter-test)
-
-    add_executable(protocol-test tests/protocol_test.cpp)
-    target_link_libraries(protocol-test PRIVATE phonostethos-protocol)
-    target_compile_options(protocol-test PRIVATE -Wall -Wextra -Wpedantic)
-    add_test(NAME protocol-test COMMAND protocol-test)
-
-    add_executable(architecture-test tests/architecture_test.cpp)
-    target_include_directories(architecture-test PRIVATE include)
-    target_compile_options(architecture-test PRIVATE -Wall -Wextra -Wpedantic)
-    target_link_libraries(architecture-test PRIVATE Threads::Threads)
-    add_test(NAME architecture-test COMMAND architecture-test)
-
-    add_executable(pthread-sync-test tests/pthread_sync_test.cpp)
-    target_include_directories(pthread-sync-test PRIVATE include)
-    target_link_libraries(pthread-sync-test PRIVATE Threads::Threads)
-    add_test(NAME pthread-sync-test COMMAND pthread-sync-test)
-endif()
-
 if(PHONO_BUILD_SERVER)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
@@ -65,34 +41,16 @@ if(PHONO_BUILD_SERVER)
     )
     target_compile_definitions(phonostethos-server PRIVATE _GNU_SOURCE)
     target_compile_options(phonostethos-server PRIVATE -Wall -Wextra -Wpedantic)
-    if(BUILD_TESTING)
-        add_executable(runtime-test tests/runtime_test.cpp
-            src/DspProcessor.cpp src/FileIoManager.cpp src/LedDriver.cpp)
-        target_include_directories(runtime-test PRIVATE include)
-        target_link_libraries(runtime-test PRIVATE Threads::Threads
-            PkgConfig::FFTW3F PkgConfig::SNDFILE)
-        add_test(NAME runtime-test COMMAND runtime-test)
-        # Headless end-to-end check using ALSA null and temporary storage/LED files.
-        if(NOT CMAKE_CROSSCOMPILING)
-            find_package(Python3 QUIET COMPONENTS Interpreter)
-            if(Python3_Interpreter_FOUND)
-                add_test(NAME controller-tcp-test
-                    COMMAND ${Python3_EXECUTABLE}
-                        ${CMAKE_CURRENT_SOURCE_DIR}/tests/controller_tcp_test.py
-                        $<TARGET_FILE:phonostethos-server>)
-                set_tests_properties(controller-tcp-test PROPERTIES TIMEOUT 20)
-            endif()
-        endif()
-    endif()
     install(TARGETS phonostethos-server RUNTIME DESTINATION bin)
 endif()
 
-# Tests use assert(); keep assertions active even in a Release build.
+# Tests are kept outside the deliverable. Enable them from the full project checkout.
+option(BUILD_TESTING "Build PhonoStethos automated tests" OFF)
 if(BUILD_TESTING)
-    foreach(test_target band-pass-filter-test protocol-test architecture-test pthread-sync-test)
-        target_compile_options(${test_target} PRIVATE -UNDEBUG)
-    endforeach()
-    if(TARGET runtime-test)
-        target_compile_options(runtime-test PRIVATE -UNDEBUG)
+    include(CTest)
+    set(PHONO_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../PhonoStethos_Materials/Test Folder/AutomatedBackend" CACHE PATH "Automated test source directory")
+    if(NOT EXISTS "${PHONO_TEST_DIR}/Tests.cmake")
+        message(FATAL_ERROR "Automated tests not found. Set PHONO_TEST_DIR to their directory.")
     endif()
+    include("${PHONO_TEST_DIR}/Tests.cmake")
 endif()

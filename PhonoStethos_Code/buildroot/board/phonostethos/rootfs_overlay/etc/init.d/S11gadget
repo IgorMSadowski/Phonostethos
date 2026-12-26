@@ -1,0 +1,30 @@
+#!/bin/sh
+
+case "$1" in
+    start)
+        echo "Loading g_ether gadget..."
+        modprobe g_ether \
+            dev_addr=02:00:00:00:00:03 \
+            host_addr=02:00:00:00:00:01
+        for i in $(seq 1 20); do
+            [ -e /sys/class/net/usb0 ] && break
+            sleep 0.1
+        done
+        ifup usb0 2>/dev/null || true
+        ;;
+    stop)
+        ifdown usb0 2>/dev/null || true
+        rmmod g_ether 2>/dev/null || true
+        ;;
+    restart)
+        "$0" stop
+        sleep 1
+        "$0" start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+
+exit 0

@@ -1,0 +1,11 @@
+[Unit]
+Description=Serve laptop time to the Raspberry Pi over PhonoStethos USB Ethernet
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/share/phonostethos-clock/serve-usb-time.py
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=default.target
