@@ -1,127 +1,126 @@
 /**
- * LedTest.c - checks Led Test with a small repeatable program.
+ * LedTest.c - standalone hardware test for the PhonoStethos LED driver.
  *
- * CONNECTIONS: 
- * The includes below identify the real project APIs/libraries under test. 
- * Its Makefile or app/CMakeLists.txt builds this test separately from the production server. 
- * Read the neighboring README before running a hardware test.
+ * Opens /dev/phonostethos_leds and sends six binary LED masks, one per second.
+ * The driver maps the bits to GPIO17, GPIO27, GPIO24 and GPIO22.
+ * The program checks open(), write() and close(); the operator observes the LEDs.
+ * Ctrl+C requests an early stop and the test attempts to turn every LED off.
  *
- * FUNCTIONS:
- * - stop_test(): stop test.
- * - main(): run this standalone test and return success only if its checks pass.
+ * stop_test(): mark the test as interrupted when SIGINT or SIGTERM arrives.
+ * main(): open the device, send the masks, clean up and return the test status.
  */
 
-// API DOCUMENTATION FOR THIS FILE:
-// POSIX descriptor open/flags; related read/write/close system calls:
-// https://man7.org/linux/man-pages/man2/open.2.html
-// These links document external library/OS APIs; project class methods are
-// implemented in the corresponding project headers and source files.
-
-
-// Include C bool, true and false.
+// bool, true and false for the test result.
 #include <stdbool.h>
-// Test the character-device mask interface and inspect the actual LEDs by eye.
-// Include descriptor open flags such as O_CLOEXEC and exclusive creation.
+// open() and file access flags.
 #include <fcntl.h>
-// Include POSIX descriptor read/write/close and synchronization calls.
+// POSIX write() and close().
 #include <unistd.h>
-// Include the signal.h declarations used by this source file.
+// signal(), SIGINT, SIGTERM and sig_atomic_t.
 #include <signal.h>
-// Include fixed-width PCM and protocol integer types.
+// uint8_t for one-byte LED masks.
 #include <stdint.h>
-// Include printf/fprintf/puts console diagnostics.
+// printf(), puts(), perror(), fflush() and stdout.
 #include <stdio.h>
-// Include memory/string copying, comparisons and strerror diagnostics.
+// strcmp() for checking the command-line arguments.
 #include <string.h>
-// Include nanosleep() for the one-second LED display.
+// struct timespec and nanosleep() for the display interval.
 #include <time.h>
 
-// Complete this expression or declaration.
+// Signal-safe flag: volatile makes ordinary code observe signal-handler updates.
+// sig_atomic_t supports atomic access between the signal handler and main().
 static volatile sig_atomic_t interrupted = 0;
+// Signal handler. Its int argument is the signal number, which is not used here.
 static void stop_test(int) { interrupted = 1; }
 
-// Run this standalone test and return success only if its checks pass.
+// argc counts the command-line arguments; argv contains their strings.
 int main(int argc, char** argv) {
-    // Test the condition argc > 2 || (argc == 2 && strcmp(argv[1], "--help") == 0).
+    // Accept zero or one extra argument; --help displays usage.
     if (argc > 2 || (argc == 2 && strcmp(argv[1], "--help") == 0)) {
-        // Call puts with the arguments shown here.
+        // puts() prints a string followed by a newline.
         puts("Usage: LedTest [/dev/phonostethos_leds]\nObserve each LED; Ctrl+C turns all off and exits.");
-        // Return 2 to the caller.
+        // Usage or invalid argument status.
         return 2;
     }
-    // Initialize path to "/dev/phonostethos_leds".
+    // Default device path. argv[1] can override it for a different test target.
     const char* path = "/dev/phonostethos_leds";
-    // Test the condition argc == 2. If true, set path to argv[1].
     if (argc == 2) path = argv[1];
-    // API: open obtains a descriptor for the existing kernel character device.
-    // Initialize fd to open(path, O_WRONLY | O_CLOEXEC).
+
+    /* API: open(path, flags)
+     * Documentation: https://man7.org/linux/man-pages/man2/open.2.html
+     * Open the device and return its file descriptor, or -1 on failure.
+     * O_WRONLY requests write-only access. O_CLOEXEC closes the descriptor
+     * automatically if the process executes another program with exec().
+     */
     int fd = open(path, O_WRONLY | O_CLOEXEC);
-    // Test the condition fd < 0.
     if (fd < 0) {
-        // Call perror with the arguments shown here.
+        // perror() prints the supplied message and the reason stored in errno.
         perror("FAIL: open LED device");
-        // Return 1 to the caller.
         return 1;
     }
-    /* API: signal
+
+    /* API: signal(signal_number, handler)
      * Documentation: https://man7.org/linux/man-pages/man2/signal.2.html
-     * Register the SIGINT/SIGTERM service-stop callback. The callback only requests stop; ordinary code performs worker/resource teardown.
+     * Register stop_test as the handler for Ctrl+C (SIGINT) and SIGTERM.
+     * The handler sets interrupted; main() performs the final write and close.
      */
-    // Call signal with the arguments shown here.
     signal(SIGINT, stop_test);
-    // Call signal with the arguments shown here.
     signal(SIGTERM, stop_test);
-    // Initialize masks to {0x01, 0x02, 0x04, 0x08, 0x0f, 0x00}.
+
+    // Test each LED individually, then all four on, then all four off.
     uint8_t masks[6] = {0x01, 0x02, 0x04, 0x08, 0x0f, 0x00};
-    // Initialize expected to {"HEART (GPIO17)", "LUNG (GPIO27)", "GENERAL (GPIO24)".
+    // Descriptions corresponding to the masks in the same order.
     const char* expected[6] = {"HEART (GPIO17)", "LUNG (GPIO27)", "GENERAL (GPIO24)",
-                               // Complete this expression or declaration.
                                "RECORDING (GPIO22)", "ALL FOUR", "ALL OFF"};
-    // Initialize success to true.
+    // Assume success until an operation fails.
     bool success = true;
-    // Visit the specified items/indexes in order.
+    // Iterate through six masks, stopping if a signal was received.
     for (int i = 0; i < 6 && !interrupted; i++) {
-        // Print the diagnostic or test result for the operator.
+        // %02x prints two hexadecimal digits; %s prints the expected LED state.
         printf("Mask 0x%02x: expect %s\n", masks[i], expected[i]);
-        // Call fflush with the arguments shown here.
+        // Flush the standard output so the message is shown immediately.
         fflush(stdout);
-        /* API: write(fd, &mask, 1)
+
+        /* API: write(fd, buffer, byte_count)
          * Documentation: https://man7.org/linux/man-pages/man2/write.2.html
-         * Send one BINARY mask byte. This is not the text "01" or "1".
+         * Send one binary byte from the address of masks[i] to the LED device.
+         * Returns the number of bytes accepted, or -1 on error.
          * Each write replaces the complete state of all four LEDs.
          */
-        // Test the condition write(fd, &masks[i], 1) != 1.
         if (write(fd, &masks[i], 1) != 1) {
-            // Call perror with the arguments shown here.
             perror("FAIL: LED write");
-            // Set success to false.
+            // Record the failure and leave the loop for cleanup.
             success = false;
-            // Leave the current loop or switch branch.
             break;
         }
-        // Show this mask for one second or until the stop signal.
+
+        /* API: nanosleep(&duration, remaining)
+         * Documentation: https://man7.org/linux/man-pages/man2/nanosleep.2.html
+         * timespec contains seconds and nanoseconds. {1, 0} is one second.
+         * NULL means we do not request the remaining time if a signal interrupts the sleep.
+         */
         const struct timespec pause = {1, 0};
         nanosleep(&pause, NULL);
     }
-    // Initialize off to 0.
+
+    // Always attempt to switch all LEDs off before closing the device.
     uint8_t off = 0;
-    // Test the condition write(fd, &off, 1) != 1. If true, set success to false.
     if (write(fd, &off, 1) != 1) success = false;
-    // Test the condition close(fd) != 0. If true, set success to false.
+
+    /* API: close(fd)
+     * Documentation: https://man7.org/linux/man-pages/man2/close.2.html
+     * Release the file descriptor; returns 0 on success or -1 on failure.
+     * The kernel calls led_release() when the last reference is released.
+     */
     if (close(fd) != 0) success = false;
-    // Test the condition !success. If true, return 1 to the caller.
+    // Report failure before considering the interrupted or successful result.
     if (!success) return 1;
-    // Test the condition interrupted.
     if (interrupted) {
-        // Call puts with the arguments shown here.
         puts("INCOMPLETE: interrupted; all-off mask submitted");
-        // Return 3 to the caller.
         return 3;
     }
-    // Call puts with the arguments shown here.
+    // PASS covers accepted system calls. The operator must verify the physical LEDs.
     puts("PASS: mask write/close calls accepted; VISUAL RESULT still requires your observation.");
-    // Call puts with the arguments shown here.
     puts("The driver has no electrical feedback and cannot detect a disconnected LED.");
-    // Return 0 to the caller.
     return 0;
 }

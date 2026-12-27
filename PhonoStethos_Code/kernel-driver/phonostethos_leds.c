@@ -164,6 +164,7 @@ static ssize_t led_write(struct file *file, const char __user *buffer, size_t le
      */
     // Copy the mask into kernel memory or report an invalid user address.
     if (copy_from_user(&mask, buffer, 1) != 0) return -EFAULT;
+
     // Only the four low bits are valid (0x00–0x0F).
     if (mask > 0x0F) return -EINVAL;
 
@@ -181,7 +182,7 @@ static ssize_t led_write(struct file *file, const char __user *buffer, size_t le
     return 1;
 }
 
-// Register the callbacks that Linux uses for operations on the device file.
+// Register the callbacks used by Linux for operations on the device file.
 static const struct file_operations led_operations = {
     // Link the callbacks to this kernel module.
     .owner = THIS_MODULE,
@@ -191,7 +192,7 @@ static const struct file_operations led_operations = {
     .release = led_release,
     // Called by write().
     .write = led_write,
-    // Seeking leaves the current file position unchanged.
+    // Seeking leaves the current file position unchanged. Useful for audio etc not leds.
     .llseek = noop_llseek,
 };
 
@@ -227,65 +228,72 @@ static int __init led_init(void)
      * alloc_chrdev_region(&number, first_minor, count, name) reserves device numbers.
      * cdev_init(&cdev, &operations) connects the character device to its callbacks.
      * cdev_add(&cdev, number, count) registers that device with the kernel.
-     * On failure, jump to the cleanup label for the resources already acquired.
+     * cdev_del(&cdev) unregisters it; unregister_chrdev_region(number, count)
+     * releases the reserved major/minor range.
+     * On failure, release the resources that were successfully acquired.
      */
+    
     // Allocate one device number, starting at minor 0.
     result = alloc_chrdev_region(&device_number, 0, 1, DEVICE_NAME);
-    if (result < 0) goto error_gpio;
+    if (result < 0) {
+        // Number allocation failed: restore the GPIOs and release the mapping.
+        set_led_mask(0);
+        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        iounmap(gpio);
+        return result;
+    }
     // Associate the device with led_operations.
     cdev_init(&led_cdev, &led_operations);
     // Register the character device for the allocated number.
     result = cdev_add(&led_cdev, device_number, 1);
-    if (result < 0) goto error_number;
+    if (result < 0) {
+        // Character-device registration failed: release the number and GPIO mapping.
+        unregister_chrdev_region(device_number, 1);
+        set_led_mask(0);
+        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        iounmap(gpio);
+        return result;
+    }
 
     /* API: class_create() / device_create() / IS_ERR() / PTR_ERR()
      * Documentation: https://docs.kernel.org/core-api/kernel-api.html
      * class_create(name) creates the Linux device class.
+     * class_destroy(class) releases a successfully created class.
      * device_create(class, parent, number, data, name) publishes the device;
      * devtmpfs/udev provides the corresponding node in /dev.
      * IS_ERR(pointer) detects an encoded error; PTR_ERR(pointer) extracts its code.
      */
+
     // Create the PhonoStethos class.
     led_class = class_create(CLASS_NAME);
     if (IS_ERR(led_class)) {
         result = PTR_ERR(led_class);
-        goto error_cdev;
+        // Class creation failed: unregister the character device and release its number.
+        cdev_del(&led_cdev);
+        unregister_chrdev_region(device_number, 1);
+        set_led_mask(0);
+        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        iounmap(gpio);
+        return result;
     }
     // Publish /dev/phonostethos_leds under the class and device number.
     device = device_create(led_class, NULL, device_number, NULL, DEVICE_NAME);
     if (IS_ERR(device)) {
         result = PTR_ERR(device);
-        goto error_class;
+        // Device creation failed: remove the class and release all earlier resources.
+        class_destroy(led_class);
+        cdev_del(&led_cdev);
+        unregister_chrdev_region(device_number, 1);
+        set_led_mask(0);
+        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        iounmap(gpio);
+        return result;
     }
     // pr_info() records a successful registration in the kernel log (dmesg).
     pr_info("PhonoStethos: registered /dev/%s\n", DEVICE_NAME);
     // Module initialization succeeded.
     return 0;
 
-    // Cleanup labels: each failed initialization step releases earlier resources.
-error_class:
-    /* API: class_destroy(class)
-     * Removes the device class created by class_create().
-     */
-    class_destroy(led_class);
-error_cdev:
-    /* API: cdev_del(&cdev)
-     * Unregisters the character device added by cdev_add().
-     */
-    cdev_del(&led_cdev);
-error_number:
-    /* API: unregister_chrdev_region(number, count)
-     * Releases the allocated major/minor range.
-     */
-    unregister_chrdev_region(device_number, 1);
-error_gpio:
-    // Turn all LEDs off and return their GPIOs to input mode (000).
-    set_led_mask(0);
-    for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
-    // Release the GPIO mapping created by ioremap().
-    iounmap(gpio);
-    // Return the original initialization error to the kernel.
-    return result;
 }
 
 // Release the driver's resources when the kernel unloads the module (rmmod).
@@ -321,4 +329,4 @@ module_exit(led_exit);
 // Module metadata, available through modinfo.
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Raspberry Pi 4 four-LED mask character driver");
-MODULE_AUTHOR("PhonoStethos");
+MODULE_AUTHOR("Igor Sadowski");
