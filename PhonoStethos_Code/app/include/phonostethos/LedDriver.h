@@ -1,45 +1,39 @@
 /**
- * LedDriver.h - wraps the LED character-device descriptor in user space.
+ * LedDriver.h
  *
- * CONNECTIONS: LedDriver.h declares the wrapper; LedDriver.cpp checks open/write/close. SystemController writes a complete mask. kernel-driver/phonostethos_leds.c maps its four bits to the four fixed GPIO outputs; there is no physical LED feedback.
- *
- * FUNCTIONS:
- * - LedDriver(): connect the owned resources/references used by this class.
- * - openDriver(): open the LED character device and report whether access succeeded.
- * - closeDriver(): turn the LEDs off and release the user-space device descriptor.
- * - writeByte(): send one complete four-bit LED mask and check the returned byte count.
+ * Declares the user-space LED driver class.
+ * SystemController uses this class to send LED masks to the kernel
+ * device /dev/phonostethos_leds.
  */
 
-
-
-// Compile these declarations once per translation unit, even if included repeatedly.
 #pragma once
 
-// Include integer types with exact bit widths used by PCM and the binary protocol.
+// Fixed-width integer types, including uint8_t.
 #include <cstdint>
-// Include owned filenames, device paths and diagnostic text.
+// Device path stored as a string.
 #include <string>
 
-// Declare LedDriver and its related operations/state.
 class LedDriver {
-// The class operations callable by other code.
 public:
-    // Connect the owned resources/references used by this class.
-    explicit LedDriver(const std::string& path);
+    // Store the device path.
+    LedDriver(const std::string& path);
 
-    // Open the LED character device and report whether access succeeded.
+    // Open the LED device for writing.
     bool openDriver();
-    // Turn the LEDs off and release the user-space device descriptor.
+
+    // Switch off the LEDs and close the device.
     void closeDriver();
-    // Send one complete four-bit LED mask and check the returned byte count.
+
+    // Send one byte containing the LED mask.
     bool writeByte(std::uint8_t mask);
 
+    // Close the device when the object is destroyed.
     ~LedDriver();
 
-// Internal helpers and state used by this class.
 private:
-    // Declare path for this class instance.
+    // Path to the character device.
     std::string path_;
-    // Initialize fd to -1.
+
+    // File descriptor: -1 means the device is not open.
     int fd_ = -1;
 };

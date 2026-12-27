@@ -5,10 +5,10 @@ Raspberry Pi 4 embedded auscultation system and Linux Flutter GUI.
 ## Source layout
 
 - `app/`: C++ server, pthread-based workers, DSP, storage and TCP protocol.
-- `kernel-driver/`: custom LED character driver, udev rules and startup/mount scripts.
+- `kernel-driver/`: custom LED character driver and startup scripts.
 - `gui/phonostethos_gui/`: Flutter client for the laptop.
 - `buildroot/`: project-specific Buildroot 2026.08 configuration and board overlay.
-- `host-tools/`: laptop clock-server service and GUI launcher with SSH time synchronization.
+- `host-tools/`: laptop clock-server service and GUI launcher.
 
 ## Raspberry Pi build
 
@@ -19,7 +19,7 @@ make BUILDROOT_DIR=/absolute/path/to/buildroot-2026.08
 make install BUILDROOT_DIR=/absolute/path/to/buildroot-2026.08
 ```
 
-The first command builds the server and kernel module. The second stages the server, module, rules and service scripts in `output/target`. Regenerate the Buildroot image before flashing it, or transfer the staged files to a Pi running the matching kernel. See `buildroot/README.md` for the board configuration.
+The first command builds the server and kernel module. The second stages the server, module, audio configuration and service scripts in `output/target`. Regenerate the Buildroot image before flashing it, or transfer the staged files to a Pi running the matching kernel. See `buildroot/README.md` for the board configuration.
 
 The device uses `/dev/phonostethos_leds`, the USB mount point `/media/usb_storage`, and TCP `10.42.0.3:8080`.
 
@@ -33,4 +33,4 @@ flutter pub get
 flutter run -d linux
 ```
 
-For the existing local time-server setup and the optional SSH-based clock synchronization launcher, see `host-tools/README.md`.
+For the existing local time-server setup and the GUI launcher, see `host-tools/README.md`.

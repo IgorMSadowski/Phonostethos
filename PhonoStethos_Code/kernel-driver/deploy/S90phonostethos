@@ -20,7 +20,8 @@ case "$1" in
         if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
             exit 0
         fi
-        "$DAEMON" --bind 10.42.0.3 --port 8080 --storage "$STORAGE" &
+        mkdir -p "$STORAGE"
+        ALSA_CONFIG_PATH=/etc/phonostethos/asound.conf "$DAEMON" --bind 10.42.0.3 --port 8080 --storage "$STORAGE" --capture-pcm phono_capture_48k --playback-pcm "plughw:CARD=Headphones,DEV=0" </dev/null >/run/phonostethos-server.log 2>&1 &
         echo $! > "$PIDFILE"
         ;;
     stop)

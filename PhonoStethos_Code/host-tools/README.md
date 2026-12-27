@@ -7,4 +7,4 @@ systemctl --user daemon-reload
 systemctl --user enable --now phonostethos-time-server.service
 ```
 
-The Buildroot image snapshot does not contain a separate automatic Pi-side clock client. `abrir-phonostethos.sh` is the existing alternative launcher from the restoration backup. It synchronizes the Pi clock over SSH before opening Flutter (or accepts `--sync-only`). It requires a trusted SSH connection to `root@10.42.0.3` and the Pi's own credentials.
+The Pi starts S60clock during boot. It retries rdate over TCP port 10037 until the laptop responds, while the rest of the system starts normally.  `abrir-phonostethos.sh` opens the Flutter GUI. Clock synchronization runs automatically on the Pi.

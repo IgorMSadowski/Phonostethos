@@ -5,6 +5,6 @@ all: $(TESTS)
 $(TESTS):
 	$(MAKE) -C $@ all
 native:
-	@set -e; for test in $(TESTS); do $(MAKE) -C "$$test" native; done
+	@set -e; for test in $(filter-out LEDs,$(TESTS)); do $(MAKE) -C "$$test" native; done
 clean:
 	@set -e; for test in $(TESTS); do $(MAKE) -C "$$test" clean; done

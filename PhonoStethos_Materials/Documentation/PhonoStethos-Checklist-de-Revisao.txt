@@ -156,20 +156,20 @@ PARTE A — PRIMEIROS MÓDULOS E COMPILAÇÃO
     - Explicar a sequência completa de carregamento, escrita e remoção.
 
 02. LedTest — testar o componente que aprendeste na sessão 01
-[ ] Matéria antes do código: Processo, argumentos da linha de comandos,
-    exit status, descriptors, sinais, suspensão e temporização.
-[ ] Programação e sintaxe: C: char*, char**, arrays, bool, condições e
-    ciclos, strings, formatação, sinais, callbacks e endereços.
+[ ] Matéria antes do código: Processo, exit status,
+    descriptors, suspensão e temporização.
+[ ] Programação e sintaxe: C: const char*, arrays, condições e
+    ciclos, strings, formatação e endereços.
 [ ] Referências a consultar: 17 - Linux Device Drivers.pdf (pp. 6–9,
     22–25 e teste); notas_ddriver.txt.
 [ ] PhonoStethos_Materials/Test Folder/HardwareTests/LEDs/LedTest.c
 [ ] PhonoStethos_Materials/Test Folder/HardwareTests/LEDs/Makefile
 [ ] PhonoStethos_Materials/Test Folder/HardwareTests/LEDs/README.md
-    - C: tipos, int main(), argc/argv, variáveis, funções e valores de retorno.
+    - C: tipos, int main(void), variáveis, funções e valores de retorno.
     - Linux: open(), write(), close(), descritor e /dev/phonostethos_leds.
     - Seguir as chamadas até led_open(), led_write() e led_release().
     - Máscara de bits: AND/OR, shift, representação hexadecimal dos LEDs.
-    - Signal handlers, SIGINT/SIGTERM, sig_atomic_t, nanosleep e limpeza.
+    - sleep(1), sequência de máscaras e limpeza.
     - Make: variáveis, alvo, dependência, receita, compilação e clean.
     - Explicar o comando de compilação e o teste de cada LED.
     - Distinguir o resultado da API da observação dos LEDs físicos.
@@ -477,15 +477,12 @@ PARTE E — MAIN, INTEGRAÇÃO E ARRANQUE
     case/if, testes, pipes, redirecionamentos e códigos de saída.
 [ ] Referências a consultar: 4 - Embedded Systems Startup.pdf; Extra -
     Daemons.pdf; 17 - Linux Device Drivers.pdf.
+[ ] PhonoStethos_Code/kernel-driver/deploy/S60clock
 [ ] PhonoStethos_Code/kernel-driver/deploy/S90phonostethos
-[ ] PhonoStethos_Code/kernel-driver/deploy/phonostethos-usb-mount
-[ ] PhonoStethos_Code/kernel-driver/deploy/users.txt
-[ ] PhonoStethos_Code/kernel-driver/phonostethos-leds.rules
-[ ] PhonoStethos_Code/kernel-driver/phonostethos-usb.rules
     - Shell: shebang, variáveis, testes, case, argumentos, redirecionamentos.
     - Arranque Buildroot/BusyBox, init, scripts Sxx, serviço em background.
     - PID/PIDFILE, logs, permissões, processos e sinais.
-    - Carregamento do módulo, regras udev e criação de /dev.
+    - Carregamento do módulo, devtmpfs e criação de /dev.
     - Diretório de armazenamento, montagem e desmontagem da pen.
     - Explicar onde cada ficheiro é instalado e quem o executa.
 
@@ -504,7 +501,6 @@ PARTE E — MAIN, INTEGRAÇÃO E ARRANQUE
 [ ] board/phonostethos/post-build.sh — alterações do sistema de ficheiros.
 [ ] board/phonostethos/rootfs_overlay/etc/modules
 [ ] board/phonostethos/rootfs_overlay/etc/asound.conf
-[ ] board/phonostethos/rootfs_overlay/etc/dhcpcd.conf
 [ ] board/phonostethos/rootfs_overlay/etc/network/interfaces
 [ ] board/phonostethos/rootfs_overlay/etc/init.d/S11gadget
 [ ] board/phonostethos/rootfs_overlay/etc/ssh/sshd_config
@@ -513,7 +509,7 @@ PARTE E — MAIN, INTEGRAÇÃO E ARRANQUE
     - Compilar Buildroot, instalar a aplicação e compreender o sdcard.img.
 [ ] /home/igor/.local/share/phonostethos-clock/serve-usb-time.py
 [ ] /home/igor/.config/systemd/user/phonostethos-time-server.service
-[ ] /home/igor/Documents/Codex/2026-12-02/outputs/abrir-phonostethos.sh
+[ ] PhonoStethos_Code/host-tools/abrir-phonostethos.sh
     - Explicar a sincronização do relógio e o serviço systemd do portátil.
     - Saber iniciar a aplicação, ligação USB e recuperar o acesso à Pi.
 

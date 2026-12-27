@@ -1,0 +1,11 @@
+#!/bin/sh
+# Synchronize the Pi clock with the laptop over USB Ethernet.
+# Run in the background so boot can continue while USB connects.
+if [ "$1" = start ]; then
+    (
+        until rdate -s 10.42.0.10:10037 >/dev/null 2>&1; do
+            sleep 2
+        done
+        echo "PhonoStethos: clock synchronized"
+    ) &
+fi

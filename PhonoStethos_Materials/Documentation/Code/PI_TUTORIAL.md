@@ -61,7 +61,7 @@ Replace the two ALSA names where needed. Keep the terminal open for errors. Miss
 
 ## 4. Test the USB and GUI
 
-Use a spare FAT32 USB drive. Confirm the partition with `lsblk` if available, or compare `cat /proc/partitions` before and after insertion. The deployed USB rule mounts the supported partition at /media/usb_storage. For a manual test if no automounter is active, mount the identified partition using `mount -t vfat /dev/sdX1 /media/usb_storage` and verify the mount in /proc/mounts. Do not use the development flag --allow-unmounted-storage for the USB acceptance test.
+Use a spare FAT32 USB drive. Confirm the partition with `lsblk` if available, or compare `cat /proc/partitions` before and after insertion. The running PhonoStethos application mounts the supported partition at /media/usb_storage. For standalone tests with the server stopped, create the mount point with `mkdir -p /media/usb_storage`, mount the identified FAT32 partition using `mount -t vfat /dev/sdX1 /media/usb_storage` and verify the mount in /proc/mounts. Do not use the development flag --allow-unmounted-storage for the USB acceptance test.
 
 On the laptop, from the project folder:
 
@@ -103,6 +103,6 @@ For a repeatable Buildroot image, create your own staging directories and run fr
 make install OVERLAY_DIR="$PWD/pi-rootfs-stage"
 ```
 
-The root staging directory contains the server, matching module, udev rules, USB helper and /etc/init.d/S90phonostethos. Merge those files into the Buildroot rootfs overlay or image through your board configuration. Include kernel-driver/deploy/users.txt in BR2_ROOTFS_USERS_TABLE so udev can assign group phonostethos. Configure the Ethernet address before S90 starts, and edit the service command if the Pi needs custom ALSA device names.
+The root staging directory contains the server, matching module, ALSA configuration, S60clock and S90phonostethos. Merge these files into the Buildroot image. Linux creates the LED device automatically and the application handles USB storage through libudev. Configure the Ethernet address before S90 starts, and edit the service command if the Pi needs custom ALSA device names.
 
 Once the image is booted, use `/etc/init.d/S90phonostethos start` and `stop` on the Pi. The script starts the server in the background and saves its PID. Use the foreground procedure whenever startup output is needed.

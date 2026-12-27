@@ -15,8 +15,8 @@ cd /tmp/phonostethos-tests/HardwareTests/Udev
 During the 60-second watch:
 
 1. Insert the test USB drive and look for `add` lines for its disk/partition, such as /dev/sda and /dev/sda1. One insertion may create several events.
-2. In a second Pi terminal, check `mount | grep '/media/usb_storage'`.
-3. Safely unmount it with `umount /media/usb_storage` when the standalone test has no application using it. If the real application is running, use GUI Eject instead.
+2. If the real application is running, check `mount | grep '/media/usb_storage'` in a second Pi terminal. For the standalone event test, mounting is optional.
+3. If manually mounted for a standalone test, safely unmount it with `umount /media/usb_storage` when no application is using it. If the real application is running, use GUI Eject instead.
 4. Remove the drive and look for matching `remove` lines. Wait for the watch to finish.
 
 Expected: PASS after both add and remove block events are observed. Confirm the printed device nodes belong to your USB drive. Unknown filesystem properties on a removal event are normal; the device information may already have disappeared.

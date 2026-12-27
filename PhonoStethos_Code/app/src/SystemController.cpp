@@ -932,7 +932,37 @@ bool SystemController::initUdevMonitor() {
         // Report failure or no available item to the caller.
         return false;
     }
-    // Report success, readiness or an available result to the caller.
+    /* API: udev_enumerate_new(), udev_enumerate_scan_devices()
+     * https://www.freedesktop.org/software/systemd/man/latest/udev_enumerate_new.html
+     * Find block devices already connected when the program starts.
+     * The monitor handles later additions and removals.
+     */
+    udev_enumerate* devices = udev_enumerate_new(udev_context_);
+    if (devices != nullptr) {
+        udev_enumerate_add_match_subsystem(devices, "block");
+        if (udev_enumerate_scan_devices(devices) == 0) {
+            udev_list_entry* entry;
+            udev_list_entry_foreach(entry, udev_enumerate_get_list_entry(devices)) {
+                // Open the existing device and check whether it is USB storage.
+                udev_device* device = udev_device_new_from_syspath(udev_context_, udev_list_entry_get_name(entry));
+                if (device == nullptr) continue;
+                const char* path = udev_device_get_devnode(device);
+                const char* type = udev_device_get_property_value(device, "ID_FS_TYPE");
+                bool usb = udev_device_get_parent_with_subsystem_devtype(device, "usb", "usb_device") != nullptr;
+                // The project uses a single FAT32 pen. FileIO performs the mount.
+                if (usb && path != nullptr && type != nullptr && strcmp(type, "vfat") == 0) {
+                    deferred_storage_request_.kind = FileIoManager::RequestKind::MOUNT;
+                    deferred_storage_request_.path = path;
+                    deferred_storage_request_.filesystem_type = type;
+                    has_deferred_storage_ = true;
+                    udev_device_unref(device);
+                    break;
+                }
+                udev_device_unref(device);
+            }
+        }
+        udev_enumerate_unref(devices);
+    }
     return true;
 }
 
@@ -1027,7 +1057,7 @@ void SystemController::checkUsbEvents() {
             // Follow the alternative path when the previous condition is false.
             // Call strcmp with the arguments shown here.
             } else if ((strcmp(action, "add") == 0 || strcmp(action, "change") == 0) &&
-                       device_node != nullptr && filesystem_type != nullptr) {
+                       device_node != nullptr && filesystem_type != nullptr && strcmp(filesystem_type, "vfat") == 0) {
                 // Set request.kind to FileIoManager::RequestKind::MOUNT.
                 request.kind = FileIoManager::RequestKind::MOUNT;
                 // Set request.filesystem type to filesystem_type.
@@ -1037,13 +1067,6 @@ void SystemController::checkUsbEvents() {
                 // Mark deferred storage as available.
                 has_deferred_storage_ = true;
             // Follow the alternative path when the previous condition is false.
-            } else {
-                // Set request.kind to FileIoManager::RequestKind::REFRESH_STORAGE.
-                request.kind = FileIoManager::RequestKind::REFRESH_STORAGE;
-                // Set deferred storage request to request.
-                deferred_storage_request_ = request;
-                // Mark deferred storage as available.
-                has_deferred_storage_ = true;
             }
         }
         /* API: udev_device_unref

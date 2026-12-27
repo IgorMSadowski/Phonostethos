@@ -1,22 +1,17 @@
-# Same cross-compilation style as PhonoStethos_Materials/Archive/DeviceDrivers/DD_AlsaTest/Makefile.
 TARGET := LedTest
 SRC := LedTest.c
 BUILDROOT_DIR ?= /home/igor/buildroot/buildroot-2026.08
 CROSS_COMPILE ?= $(BUILDROOT_DIR)/output/host/bin/aarch64-linux-
 COMPILER := $(CROSS_COMPILE)gcc
 BUILD_DIR ?= build-pi
-FLAGS := -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra
-LDLIBS :=
+FLAGS := -std=c11 -O2 -Wall -Wextra
 
-.PHONY: all native clean
+.PHONY: all clean
 all: $(BUILD_DIR)/$(TARGET)
 
 $(BUILD_DIR)/$(TARGET): $(SRC)
 	mkdir -p $(BUILD_DIR)
-	$(COMPILER) $(CPPFLAGS) $(FLAGS) $(SRC) -o $@ $(LDLIBS)
-
-native:
-	$(MAKE) CROSS_COMPILE= BUILD_DIR=build-host all
+	$(COMPILER) $(CPPFLAGS) $(FLAGS) $(SRC) -o $@
 
 clean:
-	rm -f $(foreach dir,build-pi build-host,$(addprefix $(dir)/,$(TARGET)))
+	rm -f $(BUILD_DIR)/$(TARGET)

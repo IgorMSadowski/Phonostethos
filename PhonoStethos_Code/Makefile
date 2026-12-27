@@ -31,12 +31,10 @@ install: build driver
 		$(OVERLAY_DIR)/usr/bin/phonostethos-server
 	install -D -m 0644 kernel-driver/phonostethos_leds.ko \
 		$(OVERLAY_DIR)/lib/modules/$(KERNEL_RELEASE)/extra/phonostethos_leds.ko
-	install -D -m 0644 kernel-driver/phonostethos-leds.rules \
-		$(OVERLAY_DIR)/etc/udev/rules.d/99-phonostethos-leds.rules
-	install -D -m 0644 kernel-driver/phonostethos-usb.rules \
-		$(OVERLAY_DIR)/etc/udev/rules.d/99-phonostethos-usb.rules
-	install -D -m 0755 kernel-driver/deploy/phonostethos-usb-mount \
-		$(OVERLAY_DIR)/usr/sbin/phonostethos-usb-mount
+	install -D -m 0644 kernel-driver/deploy/asound.conf \
+		$(OVERLAY_DIR)/etc/phonostethos/asound.conf
+	install -D -m 0755 kernel-driver/deploy/S60clock \
+		$(OVERLAY_DIR)/etc/init.d/S60clock
 	install -D -m 0755 kernel-driver/deploy/S90phonostethos \
 		$(OVERLAY_DIR)/etc/init.d/S90phonostethos
 

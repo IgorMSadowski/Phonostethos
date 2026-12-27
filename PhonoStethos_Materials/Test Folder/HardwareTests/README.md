@@ -66,7 +66,7 @@ if [ -x /etc/init.d/S90phonostethos ]; then
 fi
 ```
 
-If you started the server in a foreground terminal, stop it there with Ctrl+C instead. This avoids competing for the audio devices and LED outputs. The service stop may unload the LED module; the LEDs README explains how to reload it for that test. The system's udev USB automounter can still mount a drive independently of this service.
+If you started the server in a foreground terminal, stop it there with Ctrl+C instead. This avoids competing for the audio devices and LED outputs. The service stop may unload the LED module; the LEDs README explains how to reload it for that test. For standalone USB tests with the server stopped, mount the identified FAT32 USB partition manually. Use `mkdir -p /media/usb_storage` and `mount -t vfat /dev/sdX1 /media/usb_storage`, replacing sdX1 with the actual USB partition.
 
 ## 4. Suggested order on the Pi
 
@@ -101,7 +101,7 @@ On Ubuntu/Debian, install native development packages if they are missing:
 
 ```sh
 sudo apt install build-essential pkg-config cmake python3 libasound2-dev libfftw3-dev libsndfile1-dev libudev-dev
-make -C HardwareTests native
+make -C HardwareTests native  # excludes the Pi-only LedTest
 make -C SystemTests native
 sh SystemTests/run_checks.sh host
 # Run a laptop ALSA call check with the null PCM (no physical sound):
