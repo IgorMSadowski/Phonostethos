@@ -477,8 +477,8 @@ PARTE E — MAIN, INTEGRAÇÃO E ARRANQUE
     case/if, testes, pipes, redirecionamentos e códigos de saída.
 [ ] Referências a consultar: 4 - Embedded Systems Startup.pdf; Extra -
     Daemons.pdf; 17 - Linux Device Drivers.pdf.
-[ ] PhonoStethos_Code/kernel-driver/deploy/S60clock
-[ ] PhonoStethos_Code/kernel-driver/deploy/S90phonostethos
+[ ] PhonoStethos_Code/buildroot/board/phonostethos/rootfs_overlay/etc/init.d/S60clock
+[ ] PhonoStethos_Code/buildroot/board/phonostethos/rootfs_overlay/etc/init.d/S90phonostethos
     - Shell: shebang, variáveis, testes, case, argumentos, redirecionamentos.
     - Arranque Buildroot/BusyBox, init, scripts Sxx, serviço em background.
     - PID/PIDFILE, logs, permissões, processos e sinais.

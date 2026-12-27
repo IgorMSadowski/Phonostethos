@@ -39,12 +39,10 @@ bool LedDriver::openDriver() {
      * open(path, flags) opens a file or device and returns its file
      * descriptor (a non-negative integer). Returns -1 on failure.
      * O_WRONLY opens the device for writing only.
-     * O_CLOEXEC closes the descriptor if the process launches another
-     * program through exec().
      */
 
     // Open the character device and save its file descriptor.
-    fd_ = ::open(path_.c_str(), O_WRONLY | O_CLOEXEC);
+    fd_ = open(path_.c_str(), O_WRONLY);
 
     // A non-negative descriptor means the device opened successfully.
     if (fd_ >= 0) {
@@ -60,7 +58,7 @@ void LedDriver::closeDriver() {
     // Only close a device that was opened successfully.
     if (fd_ >= 0) {
         // Mask 0 switches off all four LEDs. Ignore the result during shutdown.
-        (void)writeByte(0);
+        writeByte(0);
 
         /* API: close()
          * https://man7.org/linux/man-pages/man2/close.2.html
@@ -70,7 +68,7 @@ void LedDriver::closeDriver() {
          */
 
         // Release the LED device descriptor.
-        ::close(fd_);
+        close(fd_);
 
         // Mark the device as closed.
         fd_ = -1;
@@ -92,11 +90,11 @@ bool LedDriver::writeByte(std::uint8_t mask) {
      * &mask passes its memory address to the kernel.
      */
 
-    // Send one mask byte to the device.
-    const auto count = ::write(fd_, &mask, sizeof(mask));
+    // Send one byte. ssize_t is a signed byte-count type: -1 means an error.
+    const ssize_t count = write(fd_, &mask, 1);
 
     // The kernel must report exactly one byte written.
-    if (count != static_cast<ssize_t>(sizeof(mask))) {
+    if (count != 1) {
         cerr << "write " << path_ << ": ";
 
         // A negative count is a Linux error; a smaller count is a short write.
