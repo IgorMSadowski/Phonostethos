@@ -1,40 +1,26 @@
 /**
- * AudioEngine.cpp - implements th_AudioDSP: live capture, filtered/gained output, stored playback and FFT publication.
+ * AudioEngine.cpp - AudioDSP worker: microphone, headphones, live filtering and WAV playback.
  *
- * CONNECTIONS: 
- * AudioEngine.h declares the class; 
- * AudioEngine.cpp implements it. 
- * SystemController owns this object and passes DspProcessor, CommandQueue, DataQueue and both CircularBuffers by reference. 
- * Main posts mailbox requests; AudioDSP returns results through CommandQueue.
+ * Connections:
+ * AudioEngine.h declares the interface.
+ * SystemController posts control requests to the audio mailbox.
+ * FileIO exchanges PCM samples with this worker through the recording and playback buffers.
+ * DspProcessor processes audio; DataQueue carries plots to Network.
+ * Worker results go back to Main through CommandQueue.
  *
- * FUNCTIONS:
- * Main methods are listed first; private helpers are implemented at the end.
- * - AudioEngine(): connect the owned resources/references used by this class.
- * - ~AudioEngine(): release this object's resources after its users have stopped.
- * - initAlsa(): open and configure microphone capture and headphone output for mono PCM16 at 8 kHz.
- * - readFrames(): read capture frames with ALSA and return the actual count or negative error.
- * - writeFrames(): write headphone frames with ALSA, accounting for partial transfers.
- * - suspendCapture(): drop pending microphone capture before stored playback begins.
- * - resumeCapture(): reopen and configure microphone capture after stored playback finishes.
- * - ready(): read the atomic audio-initialization readiness flag.
- * - start(): create this worker pthread once and retain its handle for joining.
- * - stop(): request teardown and join workers before destroying their shared resources.
- * - request(): put one control record into the worker mailbox if its slot is free.
- * - run(): execute this class's thread loop in the order shown in its flowchart.
- * - threadEntry(): recover the object pointer passed to pthread_create and call its worker loop.
- * - set_audio_thread_policy(): request CPU 1 affinity and SCHED_FIFO priority 80.
- * - take_request(): copy a mailbox request locally and free its slot under the mailbox mutex.
- * - apply_request(): apply an AudioDSP control transition after releasing the mailbox mutex.
- * - post_result(): construct a MainMessage and enqueue completion or error through CommandQueue.
- * - configure_pcm(): negotiate ALSA format, sample rate, period and buffer parameters.
- * - recover_pcm(): recover an ALSA xrun/suspend error before processing more frames.
- * - write_output_block(): send processed samples to the headphones and report unrecoverable output failure.
- * - apply_output_gain(): ramp gain changes, then call the PCM16 gain/limiter operation.
- * - store_recording_block(): push processed samples into the recording buffer and report an overrun.
- * - publish_visualization(): compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
+ * Functions and data:
+ * - initAlsa(), readFrames(), writeFrames(): configure ALSA and transfer PCM frames.
+ * - suspendCapture(), resumeCapture(): switch between live input and WAV playback.
+ * - start(), stop(), ready(), run(): create, run and join the audio worker.
+ * - request(), take_request(), apply_request(): submit, take and execute a mailbox request.
+ * - threadEntry(), set_audio_thread_policy(): enter the worker and set CPU 1 / FIFO 80.
+ * - configure_pcm(), recover_pcm(): configure and recover an ALSA stream.
+ * - apply_output_gain(), write_output_block(): ramp gain, limit and play the samples.
+ * - store_recording_block(), publish_visualization(): feed the recording buffer and DataQueue.
+ * - post_result(): send a worker result to Main.
  */
 
-// API DOCUMENTATION FOR THIS FILE:
+// API references:
 // ALSA PCM: stream setup, capture, output and recovery:
 // https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
 // POSIX threads: creation, joining, mutexes and condition variables:
@@ -45,40 +31,36 @@
 // https://man7.org/linux/man-pages/man3/pthread_setaffinity_np.3.html
 // Linux scheduling policies and real-time priorities:
 // https://man7.org/linux/man-pages/man7/sched.7.html
-// These links document external library/OS APIs; project class methods are
-// implemented in the corresponding project headers and source files.
 
-
-// Include the AudioEngine class declaration and related types
+// The AudioEngine class declaration and related types
 #include "phonostethos/AudioEngine.h"
 
-// Include protocol definitions (error codes, gain helpers, etc.)
+// Protocol definitions (error codes, gain helpers, etc.)
 #include "phonostethos/protocol.h"
 
-// Provide standard algorithms such as std::min
+// Standard algorithms such as std::min
 #include <algorithm>
-// Provide fixed-size std::array containers
+// Fixed-size std::array containers
 #include <array>
-// Provide errno constants such as -EINVAL, -EPIPE, and -EIO
+// Errno constants such as -EINVAL, -EPIPE, and -EIO
 #include <cerrno>
-// Provide math functions
+// Math functions
 #include <cmath>
-// Include exit() and EXIT_FAILURE for an unrecoverable lock error.
+// exit() and EXIT_FAILURE for an unrecoverable lock error.
 #include <cstdlib>
-// Provide strerror for converting error numbers into messages
+// Strerror for converting error numbers into messages
 #include <cstring>
-// Provide std::cerr for logging errors to standard error
+// std::cerr for logging errors to standard error
 #include <iostream>
-// Provide POSIX threads, mutexes, CPU affinity, and scheduling APIs
+// POSIX threads, mutexes, CPU affinity, and scheduling APIs
 #include <pthread.h>
-// Provide scheduling policies and structures such as SCHED_FIFO
+// Scheduling policies and structures such as SCHED_FIFO
 #include <sched.h>
-// Include nanosleep() for a short pause while audio is unavailable.
+// Nanosleep() for a short pause while audio is unavailable.
 #include <time.h>
 
 // Bring standard library identifiers into the current scope
 using namespace std;
-
 
 // Construct AudioEngine with configuration, DSP, atomics, queues, and ring buffers
 // Options, DSP processor, filter mode, and gain
@@ -89,8 +71,7 @@ using namespace std;
 // Ring buffer for playback samples
 // Atomic counter for dropped telemetry packets
 // Atomic counter for recording buffer overruns
-// ==================== OBJECT SETUP ====================
-
+// ==================== CONSTRUCTOR AND DESTRUCTOR ====================
 AudioEngine::AudioEngine(
     const Options& options, DspProcessor& dsp, atomic<unsigned>& mode, atomic<unsigned>& gain,
     atomic<bool>& recording, atomic<unsigned>& error_code,
@@ -100,31 +81,31 @@ AudioEngine::AudioEngine(
     CircularBuffer& playback_buffer,
     atomic<uint32_t>& dropped_telemetry,
     atomic<uint32_t>& recording_overruns)
-    // Store reference to runtime options
+    // Reference to runtime options.
     : options_(options),
-      // Store reference to atomic filter mode
+      // Reference to atomic filter mode.
       mode_(mode),
-      // Store reference to atomic gain code
+      // Reference to atomic gain code.
       gain_(gain),
-      // Store reference to atomic recording flag
+      // Reference to atomic recording flag.
       recording_(recording),
-      // Store reference to atomic error code
+      // Reference to atomic error code.
       error_code_(error_code),
-      // Store reference to main control queue
+      // Reference to main control queue.
       messages_(messages),
-      // Store reference to telemetry queue
+      // Reference to telemetry queue.
       telemetry_(telemetry),
-      // Store reference to configuration mutex
+      // Reference to configuration mutex.
       configuration_mutex_(configuration_mutex),
-      // Store reference to recording ring buffer
+      // Reference to recording ring buffer.
       recording_buffer_(recording_buffer),
-      // Store reference to playback ring buffer
+      // Reference to playback ring buffer.
       playback_buffer_(playback_buffer),
-      // Store reference to dropped telemetry counter
+      // Reference to dropped telemetry counter.
       dropped_telemetry_(dropped_telemetry),
-      // Store reference to recording overrun counter
+      // Reference to recording overrun counter.
       recording_overruns_(recording_overruns),
-      // Store reference to DspProcessor
+      // Reference to DspProcessor.
       dsp_(dsp) {
     // Initialize mutex guarding the single-slot request mailbox
     if (pthread_mutex_init(&request_mutex_, nullptr) != 0) std::exit(EXIT_FAILURE);
@@ -146,18 +127,12 @@ AudioEngine::~AudioEngine() {
     pthread_mutex_destroy(&capture_mutex_);
 }
 
-// ==================== MAIN METHODS - REPORT ORDER ====================
+// ==================== MAIN METHODS ====================
 
 // Open/configure capture and headphones inside the audio worker.
 // Open and configure capture and playback PCM devices
 bool AudioEngine::initAlsa() {
-    // Bring protocol Error enum into local scope
     using phono::protocol::Error;
-    /*
-     * snd_pcm_open (ALSA):
-     * Opens a PCM device by name for either SND_PCM_STREAM_CAPTURE or SND_PCM_STREAM_PLAYBACK.
-     * Mode 0 selects default blocking behavior.
-     */
     /* API: snd_pcm_open
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Open a named ALSA PCM stream. Supply a handle address, device name, capture/playback direction and flags. A negative return is an ALSA error.
@@ -167,13 +142,11 @@ bool AudioEngine::initAlsa() {
     int err = snd_pcm_open(&capture_handle_, options_.capture_pcm.c_str(), SND_PCM_STREAM_CAPTURE, 0);
     // Check if opening capture PCM failed
     if (err < 0) {
-        // Print device name
         cerr << "Cannot open capture PCM '" << options_.capture_pcm
-                  // Print ALSA error string
                   << "': " << snd_strerror(err) << '\n';
         // Record MicLost error
         error_code_.store(static_cast<unsigned>(Error::MicLost));
-        // Notify audio initialization failure
+        // Report audio initialization failure to Main.
         // Set MicLost error code
         post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
         // Initialization failed
@@ -183,10 +156,6 @@ bool AudioEngine::initAlsa() {
     if ((err = configure_pcm(capture_handle_)) < 0) {
         // Log configuration error
         cerr << "Cannot configure capture PCM: " << snd_strerror(err) << '\n';
-        /*
-         * snd_pcm_close (ALSA):
-         * Closes an open PCM handle and frees resources associated with it.
-         */
         /* API: snd_pcm_close
          * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
          * Release the ALSA stream handle after it is no longer in use.
@@ -197,7 +166,7 @@ bool AudioEngine::initAlsa() {
         capture_handle_ = nullptr;
         // Record MicLost error
         error_code_.store(static_cast<unsigned>(Error::MicLost));
-        // Notify audio initialization failure
+        // Report audio initialization failure to Main.
         // Set MicLost error code
         post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
         // Initialization failed
@@ -215,7 +184,6 @@ bool AudioEngine::initAlsa() {
         cerr << "Cannot open/configure playback PCM '"
                   // Print device name and ALSA error
                   << options_.playback_pcm << "': " << snd_strerror(err)
-                  // End line
                   << '\n';
         // Close playback handle if opened
         if (playback_handle_ != nullptr) snd_pcm_close(playback_handle_);
@@ -229,7 +197,7 @@ bool AudioEngine::initAlsa() {
         capture_handle_ = nullptr;
         // Record OutputError
         error_code_.store(static_cast<unsigned>(Error::OutputError));
-        // Notify audio initialization failure
+        // Report audio initialization failure to Main.
         // Set OutputError code
         post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::OutputError));
         // Initialization failed
@@ -240,12 +208,7 @@ bool AudioEngine::initAlsa() {
 }
 
 // Read interleaved PCM frames from capture
- /*
-     * snd_pcm_readi (ALSA):
-     * Reads `frames` interleaved samples from the capture PCM device into `buffer`.
-     * Returns the number of frames read, or a negative ALSA error code.
-     */
-    /* API: snd_pcm_readi
+ /* API: snd_pcm_readi
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Read interleaved PCM frames into the supplied buffer. Mono has one sample per frame. The returned frame count may be short or negative on error.
      */
@@ -255,12 +218,8 @@ int AudioEngine::readFrames(int16_t* buffer, int frames) {
     return static_cast<int>(snd_pcm_readi(capture_handle_, buffer, frames));
 }
 
+// Write PCM frames to the headphones and account for partial ALSA writes.
 int AudioEngine::writeFrames(const int16_t* buffer, int frames) {
-    /*
-     * snd_pcm_writei (ALSA):
-     * Writes `frames` interleaved samples from `buffer` to the playback PCM device.
-     * Returns the number of frames written, or a negative ALSA error code.
-     */
     /* API: snd_pcm_writei
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Write interleaved PCM frames to the output. Advance by the actual returned count. A negative result requires error handling or recovery.
@@ -288,7 +247,7 @@ bool AudioEngine::resumeCapture() {
         const int closed = snd_pcm_close(capture_handle_);
         // Reset pointer
         capture_handle_ = nullptr;
-        // Test the condition closed < 0.
+
         if (closed < 0) {
             pthread_mutex_unlock(&capture_mutex_);
             return false;
@@ -318,16 +277,11 @@ bool AudioEngine::ready() const { return ready_.load(); }
 
 // Spawn the audio worker thread
 bool AudioEngine::start() {
-    // Test the condition worker_started_.
+    // Check whether the worker has been started.
     if (worker_started_) {
         // Avoid creating a second thread if already started
         return true;
     }
-    /*
-     * pthread_create:
-     * Starts a new thread in the current process executing threadEntry with `this` as argument.
-     * Returns 0 on success or a non-zero error number on failure.
-     */
     /* API: pthread_create
      * Documentation: https://man7.org/linux/man-pages/man7/pthreads.7.html
      * Start a POSIX worker. Pass its pthread_t address, attributes (NULL for defaults), entry callback and context pointer. Returns 0 or an error number.
@@ -355,15 +309,10 @@ void AudioEngine::stop() {
     {
         // Lock capture_mutex_ while reading capture_pcm_
         if (pthread_mutex_lock(&capture_mutex_) != 0) std::exit(EXIT_FAILURE);
-        // Read the shared atomic value into this local snapshot.
+        // Read an atomic snapshot.
         snd_pcm_t* capture = capture_pcm_.load();
         // Check if capture PCM handle is active
         if (capture != nullptr) {
-            /*
-             * snd_pcm_drop (ALSA):
-             * Immediately stops the PCM stream and discards buffered frames without waiting for drain,
-             * unblocking any active read/write call on the device.
-             */
             /* API: snd_pcm_drop
              * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
              * Stop this ALSA stream immediately and discard queued frames. This also helps unblock capture during maintenance shutdown.
@@ -375,10 +324,6 @@ void AudioEngine::stop() {
     }
     // Join only if the thread was started
     if (worker_started_) {
-        /*
-         * pthread_join:
-         * Blocks the calling thread until the target thread (`worker_`) terminates.
-         */
         /* API: pthread_join
          * Documentation: https://man7.org/linux/man-pages/man7/pthreads.7.html
          * Wait for this worker to return before releasing the objects it uses. Pass the pthread handle and NULL when its return value is unused.
@@ -398,7 +343,7 @@ bool AudioEngine::request(Request request) {
     // AND copying the request, so AudioDSP cannot take a half-written record.
     // Protect the request and its occupied flag.
     if (pthread_mutex_lock(&request_mutex_) != 0) std::exit(EXIT_FAILURE);
-    // Test the condition stop_requested_.load() || has_request_.
+
     if (stop_requested_.load() || has_request_) {
         pthread_mutex_unlock(&request_mutex_);
         return false;
@@ -414,14 +359,12 @@ bool AudioEngine::request(Request request) {
 
 // ==================== THREAD FLOW ====================
 
-// FLOWCHART: th_AudioDSP parts 1-3, read in processing order.
 // Main processing loop for the audio worker thread
 void AudioEngine::run() {
-    // Bring protocol Error enum into local scope
     using phono::protocol::Error;
     // Set CPU affinity and scheduling policy
     set_audio_thread_policy();
-    // Test the condition !initAlsa().
+
     if (!initAlsa()) {
         // Exit thread if ALSA initialization fails
         return;
@@ -496,17 +439,13 @@ void AudioEngine::run() {
                 if (playback_buffer_.stopped() && playback_buffer_.isEmpty()) {
                     // Post completion only once
                     if (!playback_completion_sent) {
-                        /*
-                         * snd_pcm_drain (ALSA):
-                         * Blocks until all pending playback frames in the hardware buffer have finished playing.
-                         */
                         /* API: snd_pcm_drain
                          * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
                          * Wait for queued playback frames to finish. Used at normal playback EOF so the last samples can be heard.
                          */
-                        // Initialize output result to snd_pcm_drain(playback_handle_).
+
                         int output_result = snd_pcm_drain(playback_handle_);
-                        // Test the condition output_result >= 0.
+
                         if (output_result >= 0) {
                             /* API: snd_pcm_prepare
                              * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
@@ -514,7 +453,7 @@ void AudioEngine::run() {
                              * Prepare it again before live audio writes its next block.
                              * Otherwise snd_pcm_writei returns -EBADFD after normal EOF.
                              */
-                            // Set output result to snd_pcm_prepare(playback_handle_).
+
                             output_result = snd_pcm_prepare(playback_handle_);
                         }
                         // Check both drain and preparation
@@ -631,12 +570,11 @@ void AudioEngine::run() {
             continue;
         }
 
-        // The same named steps are used by the AudioDSP flowchart.
         // Ramp gain changes, then call the PCM16 gain/limiter operation.
         apply_output_gain(filtered.data(), output.data(), count, gain_code, applied_gain);
         // Send processed samples to the headphones and report unrecoverable output failure.
         write_output_block(output.data(), count);
-        // Test the condition !playback_active && !capture_suspended && recording_.load().
+
         if (!playback_active && !capture_suspended && recording_.load()) {
             // Push processed samples into the recording buffer and report an overrun.
             store_recording_block(output.data(), count);
@@ -673,10 +611,6 @@ void AudioEngine::run() {
     // Clear local/reference capture pointer
     capture_handle_ = nullptr;
 }
-
-
-
-
 
 // ==================== PRIVATE HELPERS ====================
 
@@ -769,11 +703,10 @@ bool AudioEngine::take_request(Request& request) {
 // Apply a control request inside the audio worker
 // Reference to local playback state flag
 bool AudioEngine::apply_request(Request request, bool& playback_active) {
-    // Bring protocol Error enum into local scope
     using phono::protocol::Error;
     // Execute the LOCAL mailbox copy; its mutex is already unlocked.
     switch (request.kind) {
-        // Handle the RequestKind::SUSPEND_CAPTURE choice in this switch.
+        // Handle SUSPEND_CAPTURE.
         case RequestKind::SUSPEND_CAPTURE: {
             // Map suspend failure to -EIO
             const int result = suspendCapture() ? 0 : -EIO;
@@ -782,8 +715,8 @@ bool AudioEngine::apply_request(Request request, bool& playback_active) {
                 // Record MicLost error
                 error_code_.store(static_cast<unsigned>(Error::MicLost));
                 // Post CAPTURE_SUSPENDED result
-                // Include operation_id
-                // Include MicLost error code
+                // Operation_id
+                // MicLost error code
                 post_result(WorkerResultCode::CAPTURE_SUSPENDED,
                             request.operation_id,
                             static_cast<uint8_t>(Error::MicLost));
@@ -793,12 +726,12 @@ bool AudioEngine::apply_request(Request request, bool& playback_active) {
             // Clear DSP history and filter state
             dsp_.reset();
             // Notify successful capture suspension
-            // Include operation_id
+            // Operation_id
             post_result(WorkerResultCode::CAPTURE_SUSPENDED, request.operation_id);
             // Indicate success
             return true;
         }
-        // Handle the RequestKind::RESUME_CAPTURE choice in this switch.
+        // Handle RESUME_CAPTURE.
         case RequestKind::RESUME_CAPTURE: {
             // Reopen/configure capture; map failure to -EIO
             const int result = resumeCapture() ? 0 : -EIO;
@@ -808,13 +741,12 @@ bool AudioEngine::apply_request(Request request, bool& playback_active) {
                 cerr << "Cannot reopen capture PCM '"
                      // Log PCM name and ALSA error
                      << options_.capture_pcm << "': " << snd_strerror(result)
-                     // End line
                      << '\n';
                 // Record MicLost error
                 error_code_.store(static_cast<unsigned>(Error::MicLost));
                 // Post CAPTURE_RESUMED result
-                // Include operation_id
-                // Include MicLost error code
+                // Operation_id
+                // MicLost error code
                 post_result(WorkerResultCode::CAPTURE_RESUMED,
                             request.operation_id,
                             static_cast<uint8_t>(Error::MicLost));
@@ -824,30 +756,30 @@ bool AudioEngine::apply_request(Request request, bool& playback_active) {
             // Reset DSP state after resuming capture
             dsp_.reset();
             // Notify successful capture resume
-            // Include operation_id
+            // Operation_id
             post_result(WorkerResultCode::CAPTURE_RESUMED, request.operation_id);
             // Indicate success
             return true;
         }
-        // Handle the RequestKind::START_PLAYBACK choice in this switch.
+        // Handle START_PLAYBACK.
         case RequestKind::START_PLAYBACK:
             // Enable playback mode flag
             playback_active = true;
             // Reset DSP state before playing audio
             dsp_.reset();
             // Notify that playback started
-            // Include operation_id
+            // Operation_id
             post_result(WorkerResultCode::PLAYBACK_STARTED, request.operation_id);
             // Indicate success
             return true;
-        // Handle the RequestKind::STOP_PLAYBACK choice in this switch.
+        // Handle STOP_PLAYBACK.
         case RequestKind::STOP_PLAYBACK:
             // Disable playback mode flag
             playback_active = false;
             // Reset DSP state when leaving playback
             dsp_.reset();
             // Notify that playback stopped
-            // Include operation_id
+            // Operation_id
             post_result(WorkerResultCode::PLAYBACK_STOPPED, request.operation_id);
             // Indicate success
             return true;
@@ -861,11 +793,11 @@ bool AudioEngine::apply_request(Request request, bool& playback_active) {
 void AudioEngine::post_result(WorkerResultCode code, uint32_t operation_id, uint8_t error) {
     // Message structure consumed by SystemController
     MainMessage message;
-    // Set message.kind to MessageKind::WORKER_RESULT.
+    // Set the internal message type.
     message.kind = MessageKind::WORKER_RESULT;
-    // Test the condition error != 0.
+
     if (error != 0) {
-        // Set message.kind to MessageKind::WORKER_ERROR.
+        // Set the internal message type.
         message.kind = MessageKind::WORKER_ERROR;
     }
     // Set matching operation identifier
@@ -893,7 +825,7 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
     snd_pcm_hw_params_alloca(&params);
     // Populate full hardware parameter space
     int err = snd_pcm_hw_params_any(pcm, params);
-    // Test the condition err < 0.
+    // Check for an ALSA error.
     if (err < 0) {
         // Return negative ALSA error code on failure
         return err;
@@ -904,14 +836,12 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
      * samples (SND_PCM_FORMAT_S16_LE), and mono audio (1 channel).
      */
     // Set interleaved access mode
-    // Check for error
     // Set 16-bit signed little-endian sample format
-    // Check for error
     // Set single mono channel
     if ((err = snd_pcm_hw_params_set_access(pcm, params, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0 ||
         (err = snd_pcm_hw_params_set_format(pcm, params, SND_PCM_FORMAT_S16_LE)) < 0 ||
         (err = snd_pcm_hw_params_set_channels(pcm, params, 1)) < 0) {
-        // Return failure code
+        // Return an error.
         return err;
     }
     // Desired sample rate in Hz
@@ -921,12 +851,11 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
      * Sets the sample rate closest to `rate` and updates `rate` with the actual rate chosen.
      */
     // Negotiate sample rate
-    // Check for error
     if ((err = snd_pcm_hw_params_set_rate_near(pcm, params, &rate, nullptr)) < 0) {
-        // Return failure code
+        // Return an error.
         return err;
     }
-    // Test the condition rate != kSampleRate.
+
     if (rate != kSampleRate) {
         // Reject if exact sample rate could not be matched
         return -EINVAL;
@@ -939,28 +868,22 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
      * (set here to 4 periods).
      */
     // Negotiate period size near kPeriodFrames
-    // Check for error
     if ((err = snd_pcm_hw_params_set_period_size_near(pcm, params, &period, nullptr)) < 0) {
-        // Return failure code
+        // Return an error.
         return err;
     }
     // Total hardware buffer size in frames
     snd_pcm_uframes_t buffer = period * 4;
     // Negotiate buffer size near 4 periods
-    // Check for error
     if ((err = snd_pcm_hw_params_set_buffer_size_near(pcm, params, &buffer)) < 0) {
-        // Return failure code
+        // Return an error.
         return err;
     }
-    /*
-     * snd_pcm_hw_params (ALSA):
-     * Commits the selected hardware parameters to the PCM device and prepares the hardware.
-     */
     /* API: snd_pcm_hw_params
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Apply the requested ALSA hardware format and buffering. set_* calls fill the parameter structure first. near calls may negotiate a supported value.
      */
-    // Test the condition (err = snd_pcm_hw_params(pcm, params)) < 0.
+
     if ((err = snd_pcm_hw_params(pcm, params)) < 0) {
         // Apply hardware parameters
         return err;
@@ -982,7 +905,7 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
     if ((err = snd_pcm_sw_params_current(pcm, software)) < 0 ||
         (err = snd_pcm_sw_params_set_avail_min(pcm, software, period)) < 0 ||
         (err = snd_pcm_sw_params_set_stop_threshold(pcm, software, buffer)) < 0) {
-        // Return failure code
+        // Return an error.
         return err;
     }
     // Apply start threshold only to playback streams
@@ -990,22 +913,18 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
     // Pass period size
     if (snd_pcm_stream(pcm) == SND_PCM_STREAM_PLAYBACK &&
         (err = snd_pcm_sw_params_set_start_threshold(pcm, software, period)) < 0) {
-        // Return failure code
+        // Return an error.
         return err;
     }
     /* API: snd_pcm_sw_params
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Apply ALSA software thresholds that control when a stream starts and when enough frames are available.
      */
-    // Test the condition (err = snd_pcm_sw_params(pcm, software)) < 0.
+
     if ((err = snd_pcm_sw_params(pcm, software)) < 0) {
         // Commit software parameters
         return err;
     }
-    /*
-     * snd_pcm_prepare (ALSA):
-     * Moves the PCM stream from SETUP/XRUN/DROPPED into PREPARED state so I/O can begin.
-     */
     /* API: snd_pcm_prepare
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Prepare an ALSA stream for transfers after configuration or recovery.
@@ -1018,11 +937,6 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
 bool AudioEngine::recover_pcm(snd_pcm_t* pcm, snd_pcm_sframes_t error) {
     // Handle buffer overrun/underrun (-EPIPE) or suspend (-ESTRPIPE)
     if (error == -EPIPE || error == -ESTRPIPE) {
-        /*
-         * snd_pcm_recover (ALSA):
-         * Recovers a PCM stream from specific recoverable error states such as -EPIPE (xrun)
-         * or -ESTRPIPE (suspended). Passing 1 silences internal ALSA error messages.
-         */
         /* API: snd_pcm_recover
          * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
          * Ask ALSA to recover an xrun or suspended stream. Supply the stream and original negative error. Check the recovery result before continuing.
@@ -1049,10 +963,8 @@ bool AudioEngine::recover_pcm(snd_pcm_t* pcm, snd_pcm_sframes_t error) {
     return false;
 }
 
-// FLOWCHART: writeFrames to headphones. ALSA may accept only part of a block.
 // Send processed samples to the headphones and report unrecoverable output failure.
 void AudioEngine::write_output_block(const int16_t* output, snd_pcm_sframes_t count) {
-    // Bring this named type or value into the current scope.
     using phono::protocol::Error;
     // Frames written so far to playback PCM
     snd_pcm_sframes_t written = 0;
@@ -1081,10 +993,7 @@ void AudioEngine::write_output_block(const int16_t* output, snd_pcm_sframes_t co
     }
 }
 
-// FLOWCHART: gain + limiter. Both microphone and WAV playback use this step.
 // applied_gain is kept between blocks so slider changes do not jump abruptly.
-// Declare count for this operation.
-// Declare applied gain for this operation.
 void AudioEngine::apply_output_gain(float* filtered, int16_t* output,
                                     snd_pcm_sframes_t count, unsigned gain_code,
                                     float& applied_gain) {
@@ -1129,10 +1038,8 @@ void AudioEngine::apply_output_gain(float* filtered, int16_t* output,
     }
 }
 
-// FLOWCHART: push recording samples; reject a full buffer without overwriting audio.
 // Push processed samples into the recording buffer and report an overrun.
 void AudioEngine::store_recording_block(const int16_t* output, snd_pcm_sframes_t count) {
-    // Bring this named type or value into the current scope.
     using phono::protocol::Error;
     // BUFFER SEND: recording_buffer_ is the shared AudioDSP -> FileIO sample path.
     // push copies samples under the buffer mutex and signals its data condition.
@@ -1154,10 +1061,8 @@ void AudioEngine::store_recording_block(const int16_t* output, snd_pcm_sframes_t
     }
 }
 
-// FLOWCHART: FFT -> DataQueue. This step must not wait for the GUI.
 // Compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
 void AudioEngine::publish_visualization(const int16_t* output, snd_pcm_sframes_t count) {
-    // Complete this expression or declaration.
     array<float, kFftBins> magnitudes{};
     // Headphone output and recording come first. FFT is visualization work.
     // Update FFT window and compute bins
@@ -1176,6 +1081,5 @@ void AudioEngine::publish_visualization(const int16_t* output, snd_pcm_sframes_t
         if (!telemetry_.enqueue(telemetry)) dropped_telemetry_.fetch_add(1);
     }
 }
-
 
 // Atomically check whether ALSA initialization completed

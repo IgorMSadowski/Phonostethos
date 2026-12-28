@@ -1,33 +1,26 @@
 /**
- * AudioEngine.h - implements th_AudioDSP: live capture, filtered/gained output, stored playback and FFT publication.
+ * AudioEngine.h - AudioDSP worker: microphone, headphones, live filtering and WAV playback.
  *
- * CONNECTIONS: AudioEngine.h declares the class; AudioEngine.cpp implements it. SystemController owns this object and passes DspProcessor, CommandQueue, DataQueue and both CircularBuffers by reference. Main posts mailbox requests; AudioDSP returns results through CommandQueue.
+ * Connections:
+ * AudioEngine.cpp implements the declared functions.
+ * SystemController posts control requests to the audio mailbox.
+ * FileIO exchanges PCM samples with this worker through the recording and playback buffers.
+ * DspProcessor processes audio; DataQueue carries plots to Network.
+ * Worker results go back to Main through CommandQueue.
  *
- * FUNCTIONS:
- * - initAlsa(): open and configure microphone capture and headphone output for mono PCM16 at 8 kHz.
- * - readFrames(): read capture frames with ALSA and return the actual count or negative error.
- * - writeFrames(): write headphone frames with ALSA, accounting for partial transfers.
- * - suspendCapture(): drop pending microphone capture before stored playback begins.
- * - resumeCapture(): reopen and configure microphone capture after stored playback finishes.
- * - ready(): read the atomic audio-initialization readiness flag.
- * - start(): create this worker pthread once and retain its handle for joining.
- * - stop(): request teardown and join workers before destroying their shared resources.
- * - request(): put one control record into the worker mailbox if its slot is free.
- * - apply_output_gain(): ramp gain changes, then call the PCM16 gain/limiter operation.
- * - write_output_block(): send processed samples to the headphones and report unrecoverable output failure.
- * - configure_pcm(): negotiate ALSA format, sample rate, period and buffer parameters.
- * - recover_pcm(): recover an ALSA xrun/suspend error before processing more frames.
- * - set_audio_thread_policy(): request CPU 1 affinity and SCHED_FIFO priority 80.
- * - run(): execute this class's thread loop in the order shown in its flowchart.
- * - post_result(): construct a MainMessage and enqueue completion or error through CommandQueue.
- * - publish_visualization(): compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
- * - store_recording_block(): push processed samples into the recording buffer and report an overrun.
- * - take_request(): copy a mailbox request locally and free its slot under the mailbox mutex.
- * - apply_request(): apply an AudioDSP control transition after releasing the mailbox mutex.
- * - threadEntry(): recover the object pointer passed to pthread_create and call its worker loop.
+ * Functions and data:
+ * - initAlsa(), readFrames(), writeFrames(): configure ALSA and transfer PCM frames.
+ * - suspendCapture(), resumeCapture(): switch between live input and WAV playback.
+ * - start(), stop(), ready(), run(): create, run and join the audio worker.
+ * - request(), take_request(), apply_request(): submit, take and execute a mailbox request.
+ * - threadEntry(), set_audio_thread_policy(): enter the worker and set CPU 1 / FIFO 80.
+ * - configure_pcm(), recover_pcm(): configure and recover an ALSA stream.
+ * - apply_output_gain(), write_output_block(): ramp gain, limit and play the samples.
+ * - store_recording_block(), publish_visualization(): feed the recording buffer and DataQueue.
+ * - post_result(): send a worker result to Main.
  */
 
-// API DOCUMENTATION FOR THIS FILE:
+// API references:
 // ALSA PCM: stream setup, capture, output and recovery:
 // https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
 // POSIX threads: creation, joining, mutexes and condition variables:
@@ -36,16 +29,13 @@
 // https://man7.org/linux/man-pages/man3/pthread_mutex_lock.3p.html
 // Linux scheduling policies and real-time priorities:
 // https://man7.org/linux/man-pages/man7/sched.7.html
-// These links document external library/OS APIs; project class methods are
-// implemented in the corresponding project headers and source files.
 
-
-// Compile these declarations once per translation unit, even if included repeatedly.
+// Prevent repeated inclusion of this header.
 #pragma once
 
 // PCM16 ring buffer used for recording and playback audio streams
 #include "phonostethos/CircularBuffer.h"
-// Include the shared message queues and their payload types.
+// The shared message queues and their payload types.
 #include "phonostethos/Queues.h"
 // Digital signal processing (bandpass filter, gain limiter, FFT)
 #include "phonostethos/DspProcessor.h"
@@ -56,7 +46,7 @@
 // Atomic types (std::atomic) for atomic shared-state flags and counters
 #include <atomic>
 
-// Include POSIX mutex and condition-variable types and operations.
+// POSIX mutex and condition-variable APIs.
 #include <pthread.h>
 
 // Bring standard library symbols into scope
@@ -65,9 +55,8 @@ using namespace std;
 // ALSA owner and th_AudioDSP execution context; uses Main-owned DSP and buffers.
 // Manages real-time ALSA capture/playback and coordinates DSP/telemetry on a dedicated thread
 class AudioEngine {
-// The class operations callable by other code.
 public:
-    // Give the following named choices distinct typed values.
+    // Control operations accepted by the worker mailbox.
     enum class RequestKind {
         // Pause the microphone while FileIO prepares a WAV.
         SUSPEND_CAPTURE,
@@ -86,13 +75,7 @@ public:
         uint32_t operation_id;
     };
 
-    // Call AudioEngine with the arguments shown here.
-    // Declare gain for this operation.
-    // Declare error code for this operation.
-    // Declare telemetry for this operation.
-    // Declare recording buffer for this operation.
-    // Declare dropped telemetry for this operation.
-    // Declare recording overruns for this operation.
+    // Connect AudioDSP to shared configuration, queues, buffers and DSP.
     AudioEngine(const Options& options, DspProcessor& dsp, atomic<unsigned>& mode,
                 atomic<unsigned>& gain, atomic<bool>& recording,
                 atomic<unsigned>& error_code, CommandQueue& messages,
@@ -100,9 +83,9 @@ public:
                 CircularBuffer& recording_buffer, CircularBuffer& playback_buffer,
                 atomic<uint32_t>& dropped_telemetry,
                 atomic<uint32_t>& recording_overruns);
+    // Stop AudioDSP and release its resources.
     ~AudioEngine();
 
-    // REPORT 3.4.2: ALSA operations, executed only by th_AudioDSP.
     // Open and configure microphone capture and headphone output for mono PCM16 at 8 kHz.
     bool initAlsa();
     // Read capture frames with ALSA and return the actual count or negative error.
@@ -117,16 +100,15 @@ public:
     // Lifecycle and mailbox API: Main starts the worker and posts a Request.
     // Read the atomic audio-initialization readiness flag.
     bool ready() const;
-    // Create this worker pthread once and retain its handle for joining.
+    // Create the worker and keep its pthread handle.
     bool start();
-    // Request teardown and join workers before destroying their shared resources.
+    // Stop the worker and join it before releasing resources.
     void stop();
     // Put one control record into the worker mailbox if its slot is free.
     bool request(Request request);
 
-// Internal helpers and state used by this class.
 private:
-    // Worker loop follows the thread flowchart.
+    // Execute the worker loop.
     // Main real-time audio processing loop executed by the worker thread
     void run();
 
@@ -191,9 +173,8 @@ private:
     pthread_t worker_{};
     // Track whether a pthread was actually created and must be joined.
     bool worker_started_ = false;
-    // Declare count for this operation.
-    // Declare applied gain for this operation.
-    // ==================== PRIVATE HELPER METHODS ====================
+
+    // ==================== PRIVATE HELPERS ====================
     void apply_output_gain(float* filtered, int16_t* output,
                            snd_pcm_sframes_t count, unsigned gain_code,
                            float& applied_gain);
@@ -217,5 +198,4 @@ private:
     bool apply_request(Request request, bool& playback_active);
     // Static pthread start routine forwarding to AudioEngine::run()
     static void* threadEntry(void* context);
-
 };

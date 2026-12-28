@@ -7,9 +7,9 @@ The source is updated in this folder. Nothing was copied to a running Raspberry 
 Build on a development machine with ALSA, FFTW3f, libsndfile and libudev development packages:
 
 ```sh
-cmake -S app -B app/build -DBUILD_TESTING=ON
-cmake --build app/build
-ctest --test-dir app/build --output-on-failure
+cmake -S "../PhonoStethos_Materials/Test Folder/AutomatedBackend" -B /tmp/phonostethos-tests
+cmake --build /tmp/phonostethos-tests
+ctest --test-dir /tmp/phonostethos-tests --output-on-failure
 ```
 
 Cross-build using the existing Buildroot SDK:

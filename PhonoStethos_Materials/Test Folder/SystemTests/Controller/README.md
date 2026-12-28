@@ -8,9 +8,9 @@ Install the native development packages listed in HardwareTests/README.md, then 
 
 ```sh
 cd /home/igor/Documents/Phonostethos
-cmake -S PhonoStethos_Code/app -B PhonoStethos_Code/app/build-host -DBUILD_TESTING=ON
-cmake --build PhonoStethos_Code/app/build-host --parallel
-sh "PhonoStethos_Materials/Test Folder/SystemTests/Controller/run.sh"
+cmake -S "PhonoStethos_Materials/Test Folder/AutomatedBackend" -B /tmp/phonostethos-tests
+cmake --build /tmp/phonostethos-tests --parallel
+sh "PhonoStethos_Materials/Test Folder/SystemTests/Controller/run.sh" /tmp/phonostethos-tests/server/phonostethos-server
 ```
 
 To use another native executable: `sh "PhonoStethos_Materials/Test Folder/SystemTests/Controller/run.sh" /absolute/path/to/phonostethos-server`.
@@ -21,4 +21,4 @@ The test follows real commands through Network -> CommandQueue -> Main -> worker
 
 The EOF fixture is an empty valid WAV. That isolates the drain/prepare/control transition because ALSA null does not pace playback in real time. SystemTests/FileIO separately transfers a nonempty WAV exactly. Neither test verifies physical sound or real Pi scheduling.
 
-The canonical controller test is also part of `ctest --test-dir PhonoStethos_Code/app/build-host --output-on-failure`. Tests compiled for ARM cannot run as native laptop programs. This Python launcher is intended for the laptop/full source checkout and is not included in the Pi-only binary package.
+The canonical controller test is also part of `ctest --test-dir /tmp/phonostethos-tests --output-on-failure`. Tests compiled for ARM cannot run as native laptop programs. This Python launcher is intended for the laptop/full source checkout and is not included in the Pi-only binary package.

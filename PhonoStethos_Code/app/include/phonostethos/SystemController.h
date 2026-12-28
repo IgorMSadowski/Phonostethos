@@ -1,53 +1,34 @@
 /**
- * SystemController.h - implements th_Main: validation, worker coordination, authoritative state and LED masks.
+ * SystemController.h - Main thread: coordinates audio, storage, network and LED state.
  *
- * CONNECTIONS: SystemController.h declares the coordinator and owned objects; SystemController.cpp implements it. main.cpp starts it. It owns both sample buffers, all three managers and the DSP/LED objects, and handles worker results without blocking on worker I/O.
+ * Connections:
+ * SystemController.cpp implements the declared functions.
+ * main.cpp creates the controller and calls initSystem() and run().
+ * Main owns AudioEngine, FileIoManager, NetworkManager, DspProcessor and LedDriver.
+ * Queues.h and CircularBuffer.h provide communication and shared PCM buffers.
+ * Main sends requests through worker mailboxes and receives results through CommandQueue.
  *
- * FUNCTIONS:
- * - SystemController(): connect the owned resources/references used by this class.
- * - initSystem(): prepare shared resources, create the three worker pthreads and check audio readiness.
- * - run(): execute this class's thread loop in the order shown in its flowchart.
- * - processCommand(): validate a decoded GUI command and dispatch its named system operation.
- * - handleWorkerResult(): match a worker result to the pending operation before committing system state.
- * - setMode(): publish the selected filter mode under the configuration mutex.
- * - setGain(): publish a validated gain code; AudioDSP converts it to a multiplier.
- * - startRecording(): ask FileIO to open a new WAV and keep recording disabled until OPEN_READY.
- * - stopRecording(): close the producer gate and let FileIO drain and finalize the recording.
- * - startPlayback(): resolve a file ID and coordinate capture suspension and WAV prefill.
- * - stopPlayback(): coordinate playback stop, file closure and return to microphone capture.
- * - deleteRecording(): resolve the selected file ID and request deletion in FileIO.
- * - listFiles(): request an archive scan or queue the requested page of an existing scan.
- * - ejectStorage(): synchronize and unmount storage in FileIO, or request that operation from Main.
- * - initUdevMonitor(): subscribe to Linux block-device events and obtain the monitor descriptor.
- * - checkUsbEvents(): poll udev without blocking and retain storage requests for FileIO.
- * - broadcastStatus(): queue capability and State snapshots for Network rather than writing a socket.
- * - generateFilename(): build a mode/date/time/counter WAV name without overwriting an existing file.
- * - stop(): request teardown and join workers before destroying their shared resources.
- * - begin_operation(): allocate a correlation ID and remember the accepted command in Main.
- * - processMessage(): route MainMessage by kind to command handling or worker-result handling.
- * - handle_notification(): handle unsolicited worker/connection events outside an active GUI transition.
- * - handle_operation_error(): fail the matching transition and coordinate any required cleanup.
- * - handle_recording_result(): advance recording open/close only after the matching FileIO result.
- * - handle_playback_result(): advance playback preparation/stop through worker acknowledgements.
- * - complete_operation(): publish the final command result and clear Main's pending context.
- * - publish_status(): derive the storage/button capability packet from current authoritative state.
- * - publish_state(): serialize transport, mode, gain, storage, session and diagnostic counters.
- * - publish_command_result(): queue a final or pending acknowledgement for the GUI command.
- * - update_leds(): build and write the complete mode-plus-recording mask from Main's acknowledged state.
- * - handle_archive_result(): update the stable connection-scoped file-ID registry from FileIO's scan.
- * - start_playback_cleanup(): stop the consumer before FileIO closes/discards playback data.
- * - fail_start_playback(): undo partial playback preparation and report the failure.
- * - queue_archive_page(): prepare a bounded page of IDs and names for the GUI archive.
- * - set_error(): publish the current system error code atomically.
- * - set_main_thread_policy(): request CPU 0 affinity and SCHED_OTHER priority 0 with nice 0.
- * - request_file(): attempt delivery to FileIO's one-slot control mailbox.
- * - queue_file_request(): deliver a FileIO request or retain it in Main for a later retry.
- * - request_audio(): attempt delivery to AudioDSP's one-slot control mailbox.
- * - dispatch_deferred_operation_request(): retry Main's retained operation when the FileIO mailbox becomes free.
- * - dispatch_deferred_mount(): retry Main's retained storage-device request when FileIO can accept it.
+ * Functions and data:
+ * - initSystem(), run(), stop(): initialize the system, run Main and stop the workers.
+ * - processMessage(), processCommand(): dispatch messages and validate GUI commands.
+ * - handleWorkerResult(), handle_notification(): process worker results and independent events.
+ * - setMode(), setGain(): update shared audio configuration.
+ * - startRecording(), stopRecording(): coordinate opening and finalizing a WAV.
+ * - startPlayback(), stopPlayback(): coordinate WAV playback and return to live audio.
+ * - listFiles(), deleteRecording(), ejectStorage(): coordinate archive and USB operations.
+ * - initUdevMonitor(), checkUsbEvents(): detect USB storage at boot and during operation.
+ * - generateFilename(): build the mode/date/time/session WAV filename.
+ * - begin_operation(), complete_operation(): track a request and send its final result.
+ * - request_file(), queue_file_request(), request_audio(): deliver worker mailbox requests.
+ * - dispatch_deferred_operation_request(), dispatch_deferred_mount(): retry pending deliveries.
+ * - handle_recording_result(), handle_playback_result(): advance the pending audio operation.
+ * - handle_operation_error(), start_playback_cleanup(), fail_start_playback(): coordinate failure cleanup.
+ * - handle_archive_result(), queue_archive_page(): manage file IDs and archive pages.
+ * - broadcastStatus(), publish_status(), publish_state(), publish_command_result(): queue GUI updates.
+ * - update_leds(), set_error(), set_main_thread_policy(): update indicators, errors and scheduling.
  */
 
-// API DOCUMENTATION FOR THIS FILE:
+// API references:
 // POSIX threads: creation, joining, mutexes and condition variables:
 // https://man7.org/linux/man-pages/man7/pthreads.7.html
 // pthread mutex lock, try-lock and unlock:
@@ -56,37 +37,34 @@
 // https://man7.org/linux/man-pages/man7/sched.7.html
 // libudev contexts, device properties, enumeration and hotplug monitoring:
 // https://www.freedesktop.org/software/systemd/man/latest/libudev.html
-// These links document external library/OS APIs; project class methods are
-// implemented in the corresponding project headers and source files.
 
-
-// Compile these declarations once per translation unit, even if included repeatedly.
+// Prevent repeated inclusion of this header.
 #pragma once
 
-// Include the AudioEngine class/types used here; implements th_AudioDSP: live capture, filtered/gained output, stored playback and FFT publication.
+// Implements th_AudioDSP: live capture, filtered/gained output, stored playback and FFT publication.
 #include "phonostethos/AudioEngine.h"
-// Include the CircularBuffer class/types used here; implements the shared PCM16 circular sample buffer.
+// Implements the shared PCM16 circular sample buffer.
 #include "phonostethos/CircularBuffer.h"
-// Include the shared message queues and their payload types.
+// The shared message queues and their payload types.
 #include "phonostethos/Queues.h"
-// Include the FileIoManager class/types used here; implements th_FileIO: WAV recording/playback, archive management and FAT32 USB storage operations.
+// Implements th_FileIO: WAV recording/playback, archive management and FAT32 USB storage operations.
 #include "phonostethos/FileIoManager.h"
-// Include the LedDriver class/types used here; wraps the LED character-device descriptor in user space.
+// Wraps the LED character-device descriptor in user space.
 #include "phonostethos/LedDriver.h"
-// Include the NetworkManager class/types used here; implements th_Network and its protected outgoing ControlReplyQueue.
+// Implements th_Network and its protected outgoing ControlReplyQueue.
 #include "phonostethos/NetworkManager.h"
-// Include the RuntimeTypes class/types used here; defines shared audio constants, runtime options, telemetry and archive identities.
+// Defines shared audio constants, runtime options, telemetry and archive identities.
 #include "phonostethos/RuntimeTypes.h"
 
-// Include stable file-ID/name lookup tables.
+// Stable file-ID/name lookup tables.
 #include <map>
-// Include POSIX mutex and condition-variable types and operations.
+// POSIX mutex and condition-variable APIs.
 #include <pthread.h>
-// Include typed durations and monotonic deadlines.
+// Durations and monotonic deadlines.
 #include <chrono>
-// Include owned filenames, device paths and diagnostic text.
+// Strings for filenames, device paths and messages.
 #include <string>
-// Include variable-size byte frames and archive entry lists.
+// Variable-size byte frames and archive entry lists.
 #include <vector>
 
 // Forward-declare the opaque libudev type; its API definitions are included in SystemController.cpp.
@@ -94,22 +72,19 @@ struct udev;
 // Forward-declare the opaque libudev type; its API definitions are included in SystemController.cpp.
 struct udev_monitor;
 
-// Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
 // Main owns the system state; workers report results instead of changing that state.
-// Declare SystemController and its related operations/state.
 class SystemController {
-// The class operations callable by other code.
 public:
     // Connect the owned resources/references used by this class.
     explicit SystemController(const Options& options);
+    // Stop the workers and release controller resources.
     ~SystemController();
 
-    // REPORT 3.4.2: design operations, in the same order as the report.
     // Prepare shared resources, create the three worker pthreads and check audio readiness.
     bool initSystem();
-    // Execute this class's thread loop in the order shown in its flowchart.
+    // Run the worker thread.
     void run();
     // Validate a decoded GUI command and dispatch its named system operation.
     void processCommand(const phono::protocol::CommandPacket& request);
@@ -137,72 +112,70 @@ public:
     bool initUdevMonitor();
     // Poll udev without blocking and retain storage requests for FileIO.
     void checkUsbEvents();
-    // Queue capability and State snapshots for Network rather than writing a socket.
+    // Queue the updated state for Network.
     void broadcastStatus();
     // Build a mode/date/time/counter WAV name without overwriting an existing file.
     string generateFilename(FilterMode mode);
 
     // Service teardown is separate from normal GUI operation.
-    // Request teardown and join workers before destroying their shared resources.
+    // Stop the worker and join it before releasing resources.
     void stop();
 
-// Internal helpers and state used by this class.
 private:
-    // Give the following named choices distinct typed values.
+    // Operations tracked by Main until their worker results arrive.
     enum class OperationKind {
-        // Name this field, choice or argument: Start Recording.
+        // Start-recording workflow.
         StartRecording,
-        // Name this field, choice or argument: Stop Recording.
+        // Stop-recording workflow.
         StopRecording,
-        // Name this field, choice or argument: Start Playback.
+        // Playback preparation workflow.
         StartPlayback,
-        // Name this field, choice or argument: Stop Playback.
+        // Playback shutdown workflow.
         StopPlayback,
-        // Name this field, choice or argument: List Archive.
+        // Archive listing operation.
         ListArchive,
-        // Name this field, choice or argument: Delete Recording.
+        // Archive deletion operation.
         DeleteRecording,
-        // Name this field, choice or argument: Eject Storage.
+        // Storage ejection workflow.
         EjectStorage,
     };
 
-    // Give the following named choices distinct typed values.
+    // Stages of a multi-step operation.
     enum class WorkflowStage {
-        // Name this field, choice or argument: Waiting For Workers.
+        // Wait for the requested worker results.
         WaitingForWorkers,
-        // Name this field, choice or argument: Resuming Capture.
+        // Wait for microphone capture to resume.
         ResumingCapture,
-        // Name this field, choice or argument: Ejecting Storage.
+        // Wait for FileIO to eject storage.
         EjectingStorage,
     };
 
     // Main keeps one unfinished GUI operation. Results arrive later through CommandQueue.
-    // Group the related fields in one plain data record.
+    // Main's context for an operation awaiting worker results.
     struct PendingOperation {
-        // Declare kind for this operation.
+        // Type of pending operation.
         OperationKind kind;
-        // Declare command for this operation.
+        // Original GUI command associated with the operation.
         phono::protocol::CommandType command;
-        // Declare operation id for this operation.
+        // Identifier used to match a worker result to the operation.
         uint32_t operation_id;
-        // Initialize argument to 0.
+        // Command argument or active session/file ID.
         uint32_t argument = 0;
         // FileIO has acknowledged its part.
         bool file_done = false;
         // AudioDSP has acknowledged its part.
         bool audio_done = false;
-        // Initialize error code to 0.
+        // Error retained until the operation completes.
         uint8_t error_code = 0;
-        // Initialize report result to true.
+        // Whether to send a final result to the GUI.
         bool report_result = true;
         // Prevent duplicate transition requests.
         bool commit_requested = false;
-        // Initialize stage to WorkflowStage::WaitingForWorkers.
+        // Current stage of the operation.
         WorkflowStage stage = WorkflowStage::WaitingForWorkers;
     };
 
-
-    // Declare options for this class instance.
+    // Reference to the server startup settings.
     const Options& options_;
     // Selected filter code; Main writes it and AudioDSP reads a configuration snapshot.
     atomic<unsigned> mode_{static_cast<unsigned>(FilterMode::GENERAL)};
@@ -216,7 +189,6 @@ private:
     atomic<bool> led_error_{false};
     // One transport enum represents LIVE/RECORDING/PLAYBACK/transitions/error without conflicting booleans.
     atomic<phono::protocol::Transport> transport_{
-        // Complete this expression or declaration.
         phono::protocol::Transport::Live};
     // Recording session number or active playback file ID, according to transport state.
     atomic<uint32_t> active_session_{0};
@@ -283,15 +255,15 @@ private:
     PendingOperation pending_{};
     // True until that operation completes.
     bool has_pending_operation_ = false;
-    // Initialize initialized to false.
+
     bool initialized_ = false;
-    // Initialize stopping to false.
+
     bool stopping_ = false;
     // Next monotonic deadline for a periodic storage-capability refresh.
     chrono::steady_clock::time_point next_storage_check_{};
-    // Initialize udev context to nullptr.
+
     udev* udev_context_ = nullptr;
-    // Initialize udev monitor to nullptr.
+
     udev_monitor* udev_monitor_ = nullptr;
     // Monitor descriptor, or -1 when the monitor is unavailable/closed.
     int udev_fd_ = -1;
@@ -307,9 +279,8 @@ private:
     FileIoManager::Request deferred_storage_request_{};
     // Mark deferred storage as empty.
     bool has_deferred_storage_ = false;
-    // Declare command for this operation.
-    // Declare argument for this operation.
-    // ==================== PRIVATE HELPER METHODS ====================
+
+    // ==================== PRIVATE HELPERS ====================
     uint32_t begin_operation(OperationKind kind, phono::protocol::CommandType command, uint32_t argument);
     // Route MainMessage by kind to command handling or worker-result handling.
     void processMessage(const MainMessage& message);
@@ -321,29 +292,29 @@ private:
     void handle_recording_result(const MainMessage& message);
     // Advance playback preparation/stop through worker acknowledgements.
     void handle_playback_result(const MainMessage& message);
-    // Publish the final command result and clear Main's pending context.
+    // Complete the pending command.
     void complete_operation(bool success, uint8_t error_code = 0);
     // Derive the storage/button capability packet from current authoritative state.
     void publish_status();
     // Serialize transport, mode, gain, storage, session and diagnostic counters.
     void publish_state();
-    // Declare result for this operation.
-    // Declare detail for this operation.
+
+    // Queue a result for the GUI command.
     void publish_command_result(phono::protocol::CommandType command,
                                 phono::protocol::Result result,
                                 uint32_t detail);
-    // Build and write the complete mode-plus-recording mask from Main's acknowledged state.
+    // Write the current mode and recording LED mask.
     void update_leds();
     // Update the stable connection-scoped file-ID registry from FileIO's scan.
     void handle_archive_result(const MainMessage& message);
-    // Declare report result for this operation.
-    // Initialize error code to 0).
+
+    // Coordinate stopping playback and closing the WAV.
     void start_playback_cleanup(uint32_t operation_id, bool report_result, uint8_t error_code = 0);
     // Undo partial playback preparation and report the failure.
     void fail_start_playback(uint8_t error_code);
     // Prepare a bounded page of IDs and names for the GUI archive.
     void queue_archive_page(uint32_t cursor);
-    // Publish the current system error code atomically.
+    // Store the system error atomically.
     void set_error(uint8_t error_code);
     // Request CPU 0 affinity and SCHED_OTHER priority 0 with nice 0.
     void set_main_thread_policy();
@@ -357,5 +328,4 @@ private:
     void dispatch_deferred_operation_request();
     // Retry Main's retained mount/device request.
     void dispatch_deferred_mount();
-
 };

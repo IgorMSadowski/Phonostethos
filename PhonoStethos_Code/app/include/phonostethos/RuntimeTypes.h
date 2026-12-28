@@ -1,32 +1,37 @@
 /**
- * RuntimeTypes.h - defines shared audio constants, runtime options, telemetry and archive identities.
+ * RuntimeTypes.h - Shared constants and data structures used by the server.
  *
- * CONNECTIONS: This header is included by managers, queues and DSP classes. It declares running, which main.cpp defines. ArchiveIdentity lets FileIO reject a changed file instead of silently playing/deleting a different file with an old GUI ID.
+ * Connections:
+ * AudioEngine, DspProcessor, FileIoManager, NetworkManager and Queues.h use these types.
+ * main.cpp defines the shared running flag and constructs Options.
+ * ArchiveIdentity is shared by SystemController and FileIO to validate selected recordings.
+ *
+ * Functions and data:
+ * - FilterMode: General, Heart and Lung filter profiles.
+ * - Options: server address, audio devices and storage path.
+ * - DataPacket: normalized waveform and FFT magnitudes.
+ * - ArchiveIdentity: file metadata used to detect a changed or replaced recording.
  */
 
-
-
-// Compile these declarations once per translation unit, even if included repeatedly.
+// Prevent repeated inclusion of this header.
 #pragma once
 
-// Include fixed-size sample and byte arrays whose capacity is known at compile time.
+// Fixed-size sample and byte arrays.
 #include <array>
-// Include shared flags and counters that must be read/written atomically.
+// Atomic flags and counters shared between threads.
 #include <atomic>
-// Include size_t for sizes and array indexes.
+// Size_t for sizes and array indexes.
 #include <cstddef>
-// Include integer types with exact bit widths used by PCM and the binary protocol.
+// Fixed-width integers for PCM samples and network packets.
 #include <cstdint>
-// Include storage paths, directory scans and file metadata operations.
+// Filesystem paths and directory operations.
 #include <filesystem>
-// Include owned filenames, device paths and diagnostic text.
+// Strings for filenames, device paths and messages.
 #include <string>
-// Include the device, inode and size types used by ArchiveIdentity.
+// The device, inode and size types used by ArchiveIdentity.
 #include <sys/types.h>
 
-// Allow the names in this namespace without repeating its prefix.
 using namespace std;
-
 
 // Processing rate in samples per second: all live and stored audio uses 8000 Hz.
 constexpr unsigned kSampleRate = 8000;
@@ -38,38 +43,38 @@ constexpr size_t kFftFrames = 1024;
 constexpr size_t kFftBins = 512;
 // Pi used when converting filter frequency to radians per sample.
 constexpr double kPi = 3.14159265358979323846;
-// Declare running for this operation.
+// Shared flag controlling the server and worker loops.
 extern atomic<bool> running;
 
-// Give the following named choices distinct typed values.
+// Filter profile selected by the GUI.
 enum class FilterMode : unsigned {
-    // Set GENERAL to 0,.
+    // General auscultation mode.
     GENERAL = 0,
-    // Set HEART to 1,.
+    // Heart auscultation mode.
     HEART = 1,
-    // Set LUNG to 2,.
+    // Lung auscultation mode.
     LUNG = 2,
 };
 
-// Group the related fields in one plain data record.
+// Startup options for the server.
 struct Options {
-    // Initialize bind address to "10.42.0.3".
+    // Static TCP server address.
     string bind_address = "10.42.0.3";
-    // Initialize port to 8080.
+    // TCP server port.
     uint16_t port = 8080;
-    // Initialize capture pcm to "plughw:CARD=HiFiAudio,DEV=0".
+    // Default ALSA input device.
     string capture_pcm = "plughw:CARD=HiFiAudio,DEV=0";
-    // Initialize playback pcm to "plughw:CARD=Headphones,DEV=0".
+    // Default ALSA output device.
     string playback_pcm = "plughw:CARD=Headphones,DEV=0";
-    // Initialize storage to "/media/usb_storage".
+    // USB storage mount point.
     filesystem::path storage = "/media/usb_storage";
     // Default path exposed by the custom LED character driver.
     string led_device = "/dev/phonostethos_leds";
-    // Initialize require mounted storage to true.
+    // Require storage to be a mounted filesystem.
     bool require_mounted_storage = true;
 };
 
-// Group the related fields in one plain data record.
+// Waveform and FFT data sent through DataQueue.
 struct DataPacket {
     // The 1024 normalized, unwindowed processed samples sent to the GUI.
     array<float, kFftFrames> waveform{};
@@ -79,15 +84,15 @@ struct DataPacket {
 
 // A file ID resolves to this snapshot. Before play/delete, FileIO checks that
 // the file still matches (USB removal/replacement must not select a different file).
-// Group the related fields in one plain data record.
+// File identity snapshot used when playing or deleting a recording.
 struct ArchiveIdentity {
-    // Declare basename for this operation.
+    // File name without the directory path.
     string basename;
-    // Initialize device to 0.
+    // Device identifier from file metadata.
     dev_t device = 0;
-    // Initialize inode to 0.
+    // Inode identifier used to detect file replacement.
     ino_t inode = 0;
-    // Initialize size to 0.
+    // File size in bytes.
     off_t size = 0;
     // Whole seconds of the file modification timestamp.
     std::int64_t modified_seconds = 0;

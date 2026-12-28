@@ -910,8 +910,8 @@ The native test targets can be configured without the hardware server
 dependencies:
 
 ```sh
-cmake -S PhonoStethos_Code/app -B /tmp/phonostethos-build \
-  -DPHONO_BUILD_SERVER=OFF -DBUILD_TESTING=ON
+cmake -S "PhonoStethos_Materials/Test Folder/AutomatedBackend" -B /tmp/phonostethos-build \
+  -DPHONO_BUILD_SERVER=OFF
 cmake --build /tmp/phonostethos-build --parallel
 ctest --test-dir /tmp/phonostethos-build --output-on-failure
 ```

@@ -1,29 +1,27 @@
 /**
- * main.cpp - starts the server executable.
+ * main.cpp - Entry point for the Raspberry Pi server.
  *
- * CONNECTIONS: The server creates SystemController from runtime options and runs th_Main; the GUI runner starts MyApplication, which embeds the Flutter view and executes lib/main.dart.
+ * Connections:
+ * RuntimeTypes.h declares Options and running; this file defines the running flag.
+ * SystemController.h exposes the controller that starts and coordinates the workers.
  *
- * FUNCTIONS:
- * - handle_signal(): request a service stop through the shared running flag.
- * - parse_options(): read command-line options and reject invalid values before startup.
- * - main(): start the program and hand execution to the application controller or GUI framework.
- * - runtime(): runtime.
+ * Functions and data:
+ * - handle_signal(): request shutdown through the running flag on SIGINT or SIGTERM.
+ * - parse_options(): read and validate command-line startup settings.
+ * - main(): initialize the system, run Main and return the exit status.
  */
 
-
-
-// Include the SystemController class/types used here; implements th_Main: validation, worker coordination, authoritative state and LED masks.
+// Implements th_Main: validation, worker coordination, authoritative state and LED masks.
 #include "phonostethos/SystemController.h"
 
-// Include SIGINT/SIGTERM registration for service teardown.
+// SIGINT/SIGTERM registration for service teardown.
 #include <csignal>
-// Include console diagnostics and test results.
+// Console diagnostics.
 #include <iostream>
 
-// Allow the names in this namespace without repeating its prefix.
 using namespace std;
 
-// Declare running for this operation.
+// Shared flag controlling the server and worker loops.
 atomic<bool> running{true};
 
 // Keep these helpers local to this source file.
@@ -35,144 +33,114 @@ namespace {
 // Request shutdown by clearing the shared running flag.
 void handle_signal(int) { running.store(false); }
 
-// Declare show help for this operation.
+// Read and validate the startup command-line options.
 bool parse_options(int argc, char** argv, Options& options, bool& show_help) {
-    // Visit the specified items/indexes in order.
     for (int i = 1; i < argc; ++i) {
-        // Initialize arg to argv[i].
         const string arg = argv[i];
-        // Test the condition arg == "--help".
+        // Handle the help option.
         if (arg == "--help") {
-            // Set show help to true.
             show_help = true;
-            // Print the diagnostic or test result for the operator.
             cout << "Usage: phonostethos-server [--bind IPv4] [--port PORT] "
                          "[--capture-pcm NAME] [--playback-pcm NAME] "
                          "[--storage PATH] [--led-device PATH] "
-                         // Complete this expression or declaration.
+
                          "[--allow-unmounted-storage]\n";
-            // Report failure or no available item to the caller.
             return false;
         }
-        // Test the condition arg == "--allow-unmounted-storage".
+        // Allow the storage directory during standalone testing.
         if (arg == "--allow-unmounted-storage") {
-            // Set options.require mounted storage to false.
             options.require_mounted_storage = false;
-            // Skip the rest of this pass and check the next loop iteration.
             continue;
         }
-        // Test the condition i + 1 >= argc.
+        // Check whether the option has a following argument.
         if (i + 1 >= argc) {
-            // Print the diagnostic or test result for the operator.
             cerr << "Missing value for " << arg << '\n';
-            // Report failure or no available item to the caller.
             return false;
         }
-        // Initialize value to argv[++i].
+
         const string value = argv[++i];
-        // Test the condition arg == "--bind".
+
         if (arg == "--bind") {
-            // Set options.bind address to value.
             options.bind_address = value;
-        // Follow the alternative path when the previous condition is false.
+
         } else if (arg == "--capture-pcm") {
-            // Set options.capture pcm to value.
             options.capture_pcm = value;
-        // Follow the alternative path when the previous condition is false.
+
         } else if (arg == "--playback-pcm") {
-            // Set options.playback pcm to value.
             options.playback_pcm = value;
-        // Follow the alternative path when the previous condition is false.
+
         } else if (arg == "--storage") {
-            // Set options.storage to value.
             options.storage = value;
-        // Follow the alternative path when the previous condition is false.
+
         } else if (arg == "--led-device") {
-            // Set options.led device to value.
             options.led_device = value;
-        // Follow the alternative path when the previous condition is false.
+
         } else if (arg == "--port") {
             // Read decimal digits explicitly. Check the range after each digit
             // so even a very long argument cannot overflow the accumulator.
-            // Initialize port to 0.
+            // TCP server port.
             unsigned port = 0;
-            // Test the condition value.empty().
+            // Reject an empty value.
             if (value.empty()) {
-                // Print the diagnostic or test result for the operator.
                 cerr << "Missing port number\n";
-                // Report failure or no available item to the caller.
                 return false;
             }
-            // Visit the specified items/indexes in order.
             for (char digit : value) {
-                // Test the condition digit < '0' || digit > '9'.
+                // Reject characters outside the decimal digit range.
                 if (digit < '0' || digit > '9') {
-                    // Print the diagnostic or test result for the operator.
                     cerr << "Invalid port: " << value << '\n';
-                    // Report failure or no available item to the caller.
                     return false;
                 }
-                // Set port to port * 10 + (digit - '0').
+
                 port = port * 10 + (digit - '0');
-                // Test the condition port > 65535.
+                // Reject values outside the TCP port range.
                 if (port > 65535) {
-                    // Print the diagnostic or test result for the operator.
                     cerr << "Invalid port: " << value << '\n';
-                    // Report failure or no available item to the caller.
                     return false;
                 }
             }
-            // Test the condition port == 0.
+            // Reject TCP port zero.
             if (port == 0) {
-                // Print the diagnostic or test result for the operator.
                 cerr << "Port must be between 1 and 65535\n";
-                // Report failure or no available item to the caller.
                 return false;
             }
-            // Set options.port to static_cast<uint16_t>(port).
+
             options.port = static_cast<uint16_t>(port);
-        // Follow the alternative path when the previous condition is false.
+
         } else {
-            // Print the diagnostic or test result for the operator.
             cerr << "Unknown option: " << arg << '\n';
-            // Report failure or no available item to the caller.
             return false;
         }
     }
-    // Report success, readiness or an available result to the caller.
     return true;
 }
 }
 
 // Start the program and hand execution to the application controller or GUI framework.
 int main(int argc, char** argv) {
-    // Declare options for this operation.
+    // Server configuration.
     Options options;
-    // Initialize show help to false.
+
     bool show_help = false;
-    // Test the condition !parse_options(argc, argv, options, show_help).
+    // Reject an invalid command-line option.
     if (!parse_options(argc, argv, options, show_help)) {
-        // Test the condition show_help.
+        // Display the available command-line options.
         if (show_help) {
-            // Return 0 to the caller.
             return 0;
         }
-        // Return 2 to the caller.
         return 2;
     }
-    // Call signal with the arguments shown here.
+    // Register a signal handler for graceful shutdown.
     signal(SIGINT, handle_signal);
-    // Call signal with the arguments shown here.
+    // Register a signal handler for graceful shutdown.
     signal(SIGTERM, handle_signal);
 
     SystemController runtime(options);
-    // Test the condition !runtime.initSystem().
+    // Check whether the controller could initialize.
     if (!runtime.initSystem()) {
-        // Return 1 to the caller.
         return 1;
     }
-    // Call runtime.run with the arguments shown here.
+    // Enter the Main event loop.
     runtime.run();
-    // Return 0 to the caller.
     return 0;
 }

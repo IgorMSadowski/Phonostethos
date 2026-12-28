@@ -10,9 +10,9 @@
 ## Run the automated tests from the project root
 
 ```sh
-cmake -S PhonoStethos_Code/app -B PhonoStethos_Code/app/build-host -DBUILD_TESTING=ON
-cmake --build PhonoStethos_Code/app/build-host --parallel
-ctest --test-dir PhonoStethos_Code/app/build-host --output-on-failure
+cmake -S "PhonoStethos_Materials/Test Folder/AutomatedBackend" -B /tmp/phonostethos-tests
+cmake --build /tmp/phonostethos-tests --parallel
+ctest --test-dir /tmp/phonostethos-tests --output-on-failure
 ```
 
 The full native server suite requires ALSA, FFTW3f, libsndfile and libudev development packages. To run the four pure C++ tests without these libraries, add `-DPHONO_BUILD_SERVER=OFF` to CMake.
