@@ -49,11 +49,22 @@ add_test(NAME pthread-sync-test COMMAND pthread-sync-test)
 
 # Build the optional server and integration tests.
 if(PHONO_BUILD_SERVER)
-    # Reuse the production build and find libraries for the runtime test.
-    add_subdirectory("${APP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/server")
+    # Build the server for integration testing using the original application sources.
     find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
+    pkg_check_modules(UDEV REQUIRED IMPORTED_TARGET libudev)
     pkg_check_modules(FFTW3F REQUIRED IMPORTED_TARGET fftw3f)
     pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
+
+    file(GLOB SERVER_SOURCES CONFIGURE_DEPENDS "${APP_DIR}/src/*.cpp")
+    add_executable(phonostethos-server ${SERVER_SOURCES})
+    target_include_directories(phonostethos-server PRIVATE "${APP_DIR}/include")
+    target_compile_definitions(phonostethos-server PRIVATE _GNU_SOURCE)
+    target_compile_options(phonostethos-server PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(phonostethos-server PRIVATE Threads::Threads
+        PkgConfig::ALSA PkgConfig::FFTW3F PkgConfig::SNDFILE PkgConfig::UDEV)
+    set_target_properties(phonostethos-server PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/server")
     # Test the DSP, WAV handling and LED interface using the server source files.
     add_executable(runtime-test "runtime_test.cpp"
         "${APP_DIR}/src/DspProcessor.cpp"
