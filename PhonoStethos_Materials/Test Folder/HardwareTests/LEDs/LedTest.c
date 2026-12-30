@@ -1,6 +1,6 @@
 /**
- * LedTest.c - test the four PhonoStethos LEDs using the character device.
- * Sends six masks in sequence and checks that each write succeeds.
+ * LedTest.c - test the three PhonoStethos LEDs using the character device.
+ * Sends five masks in sequence and checks that each write succeeds.
  * Observe the LEDs to verify the actual hardware.
  */
 
@@ -24,11 +24,11 @@ int main(void) {
         return 1;
     }
 
-    // Test Heart, Lung, General, Recording, all on and all off.
-    const uint8_t masks[6] = {0x01, 0x02, 0x04, 0x08, 0x0F, 0x00};
-    const char *expected[6] = {"HEART", "LUNG", "GENERAL", "RECORDING", "ALL ON", "ALL OFF"};
+    // Test Heart, Lung, General, all on and all off.
+    const uint8_t masks[5] = {0x01, 0x02, 0x04, 0x07, 0x00};
+    const char *expected[5] = {"HEART", "LUNG", "GENERAL", "ALL ON", "ALL OFF"};
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 5; i++) {
         printf("Mask 0x%02X: %s\n", masks[i], expected[i]);
 
         /* API: write(fd, buffer, byte_count)
@@ -38,7 +38,7 @@ int main(void) {
         if (write(fd, &masks[i], 1) != 1) {
             perror("FAIL: LED write");
             // Attempt to turn all LEDs off before closing the device.
-            if (write(fd, &masks[5], 1) != 1) perror("FAIL: turn LEDs off");
+            if (write(fd, &masks[4], 1) != 1) perror("FAIL: turn LEDs off");
             close(fd);
             return 1;
         }

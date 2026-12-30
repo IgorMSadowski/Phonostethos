@@ -1,5 +1,4 @@
 /*
- * main.dart - implements the Flutter dashboard TCP client and its waveform/FFT/archive controls.
  *
  * CONNECTIONS: protocol.dart owns byte encoding/decoding. main.dart owns widget state and socket callbacks. The Pi remains the server and the authority for transport/mode/gain state. A submitted command stays pending until a final CommandResult arrives.
  *
@@ -9,25 +8,20 @@
  * - createState(): create the mutable state object for the dashboard widget.
  * - _gainLabel(): display a fractional gain code as its real multiplier.
  * - initState(): initialize the dashboard state, start its clock and connect once.
- * - _connect(): open the GUI TCP connection, register receive callbacks and request the archive.
  * - Duration(): Duration.
  * - _receive(): feed received TCP chunks into the incremental frame decoder.
  * - _handleMessage(): apply a decoded server message to GUI state.
- * - _updateArchive(): merge one archive page by stable file ID and retain the next cursor.
  * - _handleCommandResult(): keep pending commands pending until a final server result arrives.
  * - _updatePlots(): prepare waveform, smoothed FFT power and decaying peak traces for display.
  * - _request(): mark one GUI command pending, encode five bytes and await local socket submission; server completion still arrives later.
- * - _refreshArchive(): clear the displayed archive and request its first page.
- * - _connectionEnded(): clear connection-specific GUI state without stopping Pi audio or recording.
  * - _scheduleReconnect(): show the connection problem and schedule another asynchronous connection attempt.
  * - dispose(): cancel timers/subscriptions and close the GUI socket when the widget is removed.
  * - Column(): Column.
- * - _statusChip(): draw a compact connection/storage status label.
+ * - _statusChip(): draw a compact connection status label.
  * - _buildListeningTab(): construct the Listening Tab portion of the dashboard.
  * - _chartPanel(): chart Panel.
  * - _buildControls(): construct the Controls portion of the dashboard.
  * - Text(): Text.
- * - _toggleRecording(): request START_REC or STOP_REC according to the acknowledged transport.
  * - _sendMode(): request the selected GENERAL/HEART/LUNG filter profile.
  * - _sendGain(): send the selected slider code after validating GUI readiness.
  * - _buildModeButton(): construct the Mode Button portion of the dashboard.
@@ -35,7 +29,6 @@
  * - _modeBand(): return the plotted frequency range for the selected mode.
  * - RangeValues(): Range Values.
  * - _bandDescription(): display the selected band-pass cutoff range.
- * - _buildArchiveTab(): construct the Archive Tab portion of the dashboard.
  * - Icon(): Icon.
  * - _confirmDelete(): ask the user to confirm the selected file before submitting its deletion.
  * - Padding(): Padding.
@@ -129,8 +122,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // Incremental parser that retains incomplete TCP frame bytes between callbacks.
   final _decoder = FrameDecoder();
-  // The displayed archive of server-issued file IDs and basenames.
-  final _recordings = <FileEntry>[];
   // Current GUI TCP client socket; null means there is no connected socket.
   Socket? _socket;
   // The receive/error/closure callbacks registered on the current socket.
@@ -141,20 +132,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _connecting = false;
   // Initialize connected to false.
   bool _connected = false;
-  // Initialize storage Mounted to false.
-  bool _storageMounted = false;
-  // Initialize allow Record to false.
-  bool _allowRecord = false;
-  // Initialize allow Playback to false.
-  bool _allowPlayback = false;
-  // Initialize archive Loading to false.
-  bool _archiveLoading = false;
   // Declare error Text for this operation.
   String? _errorText;
   // Command awaiting the Pi's final result; null means the GUI may submit another.
   Command? _pendingCommand;
-  // The next server-provided archive page cursor, or null when no page remains.
-  int? _archiveCursor;
   // Initialize mode to 0.
   int _mode = 0;
   // Initialize gain Codes to [.
@@ -226,12 +207,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     // Call _spectrumClock.start with the arguments shown here.
     _spectrumClock.start();
-    // Open the GUI TCP connection, register receive callbacks and request the archive.
     _connect();
   }
 
   // FLOWCHART: GUI events -> connect to Raspberry Pi -> receive server packets.
-  // Open the GUI TCP connection, register receive callbacks and request the archive.
   Future<void> _connect() async {
     // Test the condition _connecting || _connected || !mounted. If true, leave this function; any local scoped locks are released.
     if (_connecting || _connected || !mounted) return;
@@ -261,9 +240,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // Discard the previous contents/state of this object.
       _decoder.clear();
       // Discard the previous contents/state of this object.
-      _recordings.clear();
-      // Set archive Cursor to 0.
-      _archiveCursor = 0;
       // Set pending Command to null.
       _pendingCommand = null;
       // Set error Text to null.
@@ -289,8 +265,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         onDone: () => _connectionEnded('Disconnected from the Raspberry Pi'),
         cancelOnError: true,
       );
-      // Mark one GUI command pending, encode five bytes and submit them to the socket.
-      _request(Command.getArchive, 0);
     // Handle the stated exception instead of continuing with an invalid result.
     } on SocketException catch (error) {
       // Show the connection problem and schedule another asynchronous connection attempt.
@@ -315,7 +289,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     // Handle the stated exception instead of continuing with an invalid result.
     } on FormatException catch (error) {
-      // Clear connection-specific GUI state without stopping Pi audio or recording.
       _connectionEnded('Invalid server response: ${error.message}');
     }
   }
@@ -328,12 +301,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     setState(() {
       // Test the condition message is StatusMessage.
       if (message is StatusMessage) {
-        // Set storage Mounted to message.storageMounted.
-        _storageMounted = message.storageMounted;
-        // Set allow Record to message.allowRecord.
-        _allowRecord = message.allowRecord;
-        // Set allow Playback to message.allowPlayback.
-        _allowPlayback = message.allowPlayback;
         // Test the condition message.errorCode != 0.
         if (message.errorCode != 0) {
           // Set error Text to 'Server error ${message.errorCode}'.
@@ -375,13 +342,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // Leave this function; any local scoped locks are released.
         return;
       }
-      // Test the condition message is FileListMessage.
-      if (message is FileListMessage) {
-        // Merge one archive page by stable file ID and retain the next cursor.
-        _updateArchive(message);
-        // Leave this function; any local scoped locks are released.
-        return;
-      }
       // Test the condition message is CommandResultMessage.
       if (message is CommandResultMessage) {
         // Keep pending commands pending until a final server result arrives.
@@ -392,36 +352,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  // Called inside setState: add one archive page without duplicating file IDs.
-  // Merge one archive page by stable file ID and retain the next cursor.
-  void _updateArchive(FileListMessage message) {
-    // Visit the specified items/indexes in order.
-    for (final file in message.entries) {
-      // Initialize already Listed to false.
-      bool alreadyListed = false;
-      // Visit the specified items/indexes in order.
-      for (final listedFile in _recordings) {
-        // Test the condition listedFile.id == file.id.
-        if (listedFile.id == file.id) {
-          // Set already Listed to true.
-          alreadyListed = true;
-          // Leave the current loop or switch branch.
-          break;
-        }
-      }
-      // Test the condition !alreadyListed. If true, call _recordings.add with the arguments shown here.
-      if (!alreadyListed) _recordings.add(file);
-    }
-    // Set archive Cursor to null.
-    _archiveCursor = null;
-    // Test the condition message.nextCursor != 0.
-    if (message.nextCursor != 0) {
-      // Set archive Cursor to message.nextCursor.
-      _archiveCursor = message.nextCursor;
-    }
-  }
-
-  // FLOWCHART: server reply -> clear pending -> refresh controls/archive.
   // AcceptedPending is only an acknowledgement; keep waiting for the final result.
   // Keep pending commands pending until a final server result arrives.
   void _handleCommandResult(CommandResultMessage message) {
@@ -439,11 +369,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     // Set pending Command to null.
     _pendingCommand = null;
-    // Set archive Loading to false.
-    _archiveLoading = false;
     // Test the condition message.outcome == CommandOutcome.rejected ||.
     if (message.outcome == CommandOutcome.rejected || message.outcome == CommandOutcome.failed) {
-      // Complete this expression or declaration.
       _errorText =
           'Command ${message.command.name} failed (code ${message.detail})';
       // Leave this function; any local scoped locks are released.
@@ -451,21 +378,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     // Set error Text to null.
     _errorText = null;
-    // Test the condition message.command == Command.getArchive && _archiveCursor != null.
-    if (message.command == Command.getArchive && _archiveCursor != null) {
-      // Initialize cursor to _archiveCursor!.
-      final cursor = _archiveCursor!;
-      // Set archive Cursor to null.
-      _archiveCursor = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        // Test the condition mounted. If true, mark one gui command pending, encode five bytes and submit them to the socket.
-        if (mounted) _request(Command.getArchive, cursor);
-      });
-    // Follow the alternative path when the previous condition is false.
-    } else if (message.command == Command.deleteRecording) {
-      // Clear the displayed archive and request its first page.
-      _refreshArchive();
-    }
   }
 
   // Called inside setState after a complete Data frame has been decoded.
@@ -550,11 +462,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       // Set pending Command to command.
       _pendingCommand = command;
-      // Test the condition command == Command.getArchive.
-      if (command == Command.getArchive) {
-        // Set archive Loading to true.
-        _archiveLoading = true;
-      }
       // Dart API: Socket.add(bytes) queues bytes for TCP transmission.
       // Socket.flush() requests delivery of buffered bytes and returns a Future.
       // The server CommandResult, rather than this call, confirms the requested operation.
@@ -566,7 +473,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       await socket.flush();
     // Handle the stated exception instead of continuing with an invalid result.
     } on SocketException catch (error) {
-      // Clear connection-specific GUI state without stopping Pi audio or recording.
       _connectionEnded('Failed to send command: ${error.message}');
     // A socket closed between checking it and submitting bytes.
     } on StateError catch (error) {
@@ -575,18 +481,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  // Clear the displayed archive and request its first page.
-  void _refreshArchive() {
-    // Discard the previous contents/state of this object.
-    _recordings.clear();
-    // Set archive Cursor to null.
-    _archiveCursor = null;
-    // Mark one GUI command pending, encode five bytes and submit them to the socket.
-    _request(Command.getArchive, 0);
-  }
-
-  // This disconnects the dashboard only; it does not stop the Pi's recording.
-  // Clear connection-specific GUI state without stopping Pi audio or recording.
   void _connectionEnded(String reason) {
     // Test the condition !_connected && _reconnectTimer != null. If true, leave this function; any local scoped locks are released.
     if (!_connected && _reconnectTimer != null) return;
@@ -594,8 +488,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _connected = false;
     // Set pending Command to null.
     _pendingCommand = null;
-    // Set archive Loading to false.
-    _archiveLoading = false;
     _socket?.destroy();
     // Set socket to null.
     _socket = null;
@@ -622,7 +514,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _reconnectTimer = Timer(const Duration(seconds: 3), () {
       // Set reconnect Timer to null.
       _reconnectTimer = null;
-      // Open the GUI TCP connection, register receive callbacks and request the archive.
       _connect();
     });
   }
@@ -676,58 +567,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Call Expanded with the arguments shown here.
     // Place this widget inside its parent.
     // Place these child widgets in the order listed.
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('PhonoStethos Live Clinical Dashboard'),
-          backgroundColor: Colors.black45,
-          actions: [
-            _statusChip(
-              _connected ? 'USB-C Link Active' : 'USB-C Disconnected',
-              _connected ? Colors.green.shade800 : Colors.red.shade800,
-            ),
-            const SizedBox(width: 8),
-            _statusChip(
-              _storageMounted ? 'Storage Mounted' : 'No Storage',
-              _storageMounted ? Colors.blue.shade800 : Colors.grey.shade700,
-            ),
-            const SizedBox(width: 16),
-          ],
-          bottom: TabBar(
-            indicatorColor: Colors.tealAccent,
-            labelColor: Colors.tealAccent,
-            unselectedLabelColor: Colors.white60,
-            tabs: [
-              const Tab(icon: Icon(Icons.show_chart), text: 'Live Auscultation & Controls',),
-              Tab(
-                icon: const Icon(Icons.folder_special),
-                text: 'Recordings Archive (${_recordings.length})',
-              ),
-            ],
-            onTap: (index) {
-              // Test the condition index == 1. If true, clear the displayed archive and request its first page.
-              if (index == 1) _refreshArchive();
-            },
-          ),
-        ),
-        body: Column(
-          children: [
-            if (_errorText != null)
-              MaterialBanner(
-                content: Text(_errorText!),
-                leading: const Icon(Icons.warning_amber_rounded),
-                actions: [
-                  TextButton(
-                    onPressed: () => setState(() => _errorText = null),
-                    child: const Text('DISMISS'),
-                  ),
-                ],
-              ),
-            Expanded(child: TabBarView(children: [_buildListeningTab(), _buildArchiveTab()],),),
-          ],
-        ),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('PhonoStethos Live Clinical Dashboard'),
+        backgroundColor: Colors.black45,
+        actions: [
+          _statusChip(_connected ? 'USB-C Link Active' : 'USB-C Disconnected',
+              _connected ? Colors.green.shade800 : Colors.red.shade800),
+        ],
       ),
+      body: Column(children: [
+        if (_errorText != null)
+          MaterialBanner(content: Text(_errorText!), actions: [
+            TextButton(onPressed: () => setState(() => _errorText = null), child: const Text('DISMISS')),
+          ]),
+        Expanded(child: _buildListeningTab()),
+      ]),
     );
   }
 
@@ -907,61 +762,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : null,
             ),
             const Text('Live Audio Capture'),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _canToggleRecording ? _toggleRecording : null,
-              icon: Icon(
-                _transport == Transport.recording
-                    ? Icons.stop_circle_outlined
-                    : Icons.fiber_manual_record,
-              ),
-              label: Text(_transport == Transport.recording ? 'Stop Recording' : 'Record Auscultation',),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _enabled && _transport == Transport.playback
-                  ? () => _request(Command.stopPlayback, 0)
-                  : null,
-              icon: const Icon(Icons.stop),
-              label: const Text('Stop playback'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _enabled && _storageMounted
-                  ? () => _request(Command.ejectStorage, 0)
-                  : null,
-              icon: const Icon(Icons.eject),
-              label: const Text('Eject USB Safely'),
-            ),
           ],
         ),
       );
 
   // Complete this expression or declaration.
   bool get _enabled => _connected && _pendingCommand == null;
-
-  // FLOWCHART: availability check. Stopping an active recording is allowed;
-  // starting a new one also requires storage permission and live transport.
-  bool get _canToggleRecording {
-    // Test the condition !_enabled. If true, report failure or no available item to the caller.
-    if (!_enabled) return false;
-    // Test the condition _transport == Transport.recording. If true, report success, readiness or an available result to the caller.
-    if (_transport == Transport.recording) return true;
-    // Return _allowRecord && _transport == Transport.live to the caller.
-    return _allowRecord && _transport == Transport.live;
-  }
-
-  void _toggleRecording() {
-    // Test the condition _transport == Transport.recording.
-    if (_transport == Transport.recording) {
-      // Mark one GUI command pending, encode five bytes and submit them to the socket.
-      _request(Command.stopRecording, 0);
-    // Follow the alternative path when the previous condition is false.
-    } else {
-      // Mark one GUI command pending, encode five bytes and submit them to the socket.
-      _request(Command.startRecording, 0);
-    }
-  }
 
   void _sendMode(int value) {
     // Call setState with the arguments shown here.
@@ -1033,7 +839,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Place these child widgets in the order listed.
   // Call Text with the arguments shown here.
   // Set the style property of this widget/record.
-  // Test the condition _archiveLoading.
   // Set the dimension property of this widget/record.
   // Place this widget inside its parent.
   // Call IconButton with the arguments shown here.
@@ -1045,121 +850,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Set the item Count property of this widget/record.
   // Set the separator Builder property of this widget/record.
   // Set the item Builder property of this widget/record.
-  Widget _buildArchiveTab() => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Text('USB recordings', style: Theme.of(context).textTheme.titleLarge,),
-                const Spacer(),
-                if (_archiveLoading)
-                  const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2),),
-                IconButton(
-                  tooltip: 'Refresh archive',
-                  onPressed: _enabled ? _refreshArchive : null,
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _recordings.isEmpty
-                  ? const Center(child: Text('No recordings in the archive'))
-                  : ListView.separated(
-                      itemCount: _recordings.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        // Initialize file to _recordings[index].
-                        final file = _recordings[index];
-                        // Return ListTile( to the caller.
-                        // Set the leading property of this widget/record.
-                        // Set the window, panel or control title.
-                        // Set the subtitle property of this widget/record.
-                        // Set the trailing property of this widget/record.
-                        // Set the spacing property of this widget/record.
-                        // Place these child widgets in the order listed.
-                        // Call IconButton with the arguments shown here.
-                        // Set the tooltip property of this widget/record.
-                        // Enable this button with the callback below; null disables it.
-                        // Declare null for this operation.
-                        // Set the icon property of this widget/record.
-                        // Call IconButton with the arguments shown here.
-                        // Set the tooltip property of this widget/record.
-                        // Enable this button with the callback below; null disables it.
-                        // Declare null for this operation.
-                        // Set the icon property of this widget/record.
-                        return ListTile(
-                          leading: const Icon(Icons.audio_file_outlined),
-                          title: Text(file.basename),
-                          subtitle: Text('File ID ${file.id}'),
-                          trailing: Wrap(
-                            spacing: 4,
-                            children: [
-                              IconButton(
-                                tooltip: 'Play recording',
-                                onPressed: _enabled &&
-                                        _allowPlayback &&
-                                        _transport == Transport.live
-                                    ? () {
-                                        // Mark one GUI command pending, encode five bytes and submit them to the socket.
-                                        _request(Command.playAudio, file.id);
-                                      }
-                                    : null,
-                                icon: const Icon(Icons.play_arrow),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete recording',
-                                onPressed: _enabled
-                                    ? () => _confirmDelete(file)
-                                    : null,
-                                icon: const Icon(Icons.delete_outline),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      );
-
-  Future<void> _confirmDelete(FileEntry file) async {
-    // Flutter API: showDialog<bool>(context: ..., builder: ...).
-    // Shows a modal confirmation and returns the value supplied to Navigator.pop.
-    // Only true allows the selected delete request to be sent.
-    // Initialize confirmed to await showDialog<bool>(.
-    // Set the context property of this widget/record.
-    // Build this widget when the framework requests it.
-    // Set the window, panel or control title.
-    // Set the content property of this widget/record.
-    // Set the actions property of this widget/record.
-    // Call TextButton with the arguments shown here.
-    // Enable this button with the callback below; null disables it.
-    // Place this widget inside its parent.
-    // Call FilledButton with the arguments shown here.
-    // Enable this button with the callback below; null disables it.
-    // Place this widget inside its parent.
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete recording?'),
-        content: Text('Permanently delete ${file.basename}?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel'),),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete'),),
-        ],
-      ),
-    );
-    // Test the condition confirmed == true && mounted.
-    if (confirmed == true && mounted) {
-      // Mark one GUI command pending, encode five bytes and submit them to the socket.
-      _request(Command.deleteRecording, file.id);
-    }
-  }
-
   // Declare title for this operation.
   // Declare subtitle for this operation.
   // Declare spots for this operation.

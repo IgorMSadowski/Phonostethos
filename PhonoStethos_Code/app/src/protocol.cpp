@@ -24,7 +24,6 @@
 
 // Htons(), htonl(), ntohs() and ntohl() for TCP byte order.
 #include <arpa/inet.h>
-// Find for checking duplicate archive IDs.
 #include <algorithm>
 // Isfinite for checking waveform and FFT values.
 #include <cmath>
@@ -127,7 +126,7 @@ vector<uint8_t> make_command_packet(CommandPacket command) {
 
 // Decode a five-byte command and validate its command type.
 bool decode_command(const uint8_t* bytes, size_t size, CommandPacket& command) {
-    if (size != kCommandBytes || bytes[0] < 1 || bytes[0] > 9) return false;
+    if (size != kCommandBytes || bytes[0] < 1 || bytes[0] > 2) return false;
 
     command.cmd_type = static_cast<CommandType>(bytes[0]);
 
@@ -165,22 +164,6 @@ bool valid_command_value(const CommandPacket& command) {
         case CommandType::SET_MODE: return command.value <= 2;
         // Handle SET_GAIN.
         case CommandType::SET_GAIN: return valid_gain_code(command.value);
-        // Handle PLAY_AUDIO.
-        case CommandType::PLAY_AUDIO:
-        // Handle GET_ARCHIVE.
-        case CommandType::GET_ARCHIVE:
-        // Handle DELETE_RECORDING.
-        case CommandType::DELETE_RECORDING:
-            return true;
-        // Handle START_REC.
-        case CommandType::START_REC:
-        // Handle STOP_REC.
-        case CommandType::STOP_REC:
-        // Handle STOP_PLAYBACK.
-        case CommandType::STOP_PLAYBACK:
-        // Handle EJECT_USB.
-        case CommandType::EJECT_USB:
-            return command.value == 0;
     }
     return false;
 }
@@ -204,11 +187,8 @@ vector<uint8_t> make_frame(uint8_t type, const vector<uint8_t>& payload) {
     return packet;
 }
 
-// Encode the fixed five-byte storage capability and error packet.
 vector<uint8_t> make_status_packet(const StatusPacket& status) {
-    return {kStatus, status.storage_mounted, status.allow_record,
-
-            status.allow_playback, status.error_code};
+    return {kStatus, 0, 0, 0, status.error_code};
 }
 
 // Encode the current system state with its frame header.
@@ -225,17 +205,17 @@ vector<uint8_t> make_state_packet(const State& state) {
     // Append the item.
     payload.push_back(state.gain);
     // Append the item.
-    payload.push_back(state.storage_flags);
+    payload.push_back(0);
     // Append the item.
     payload.push_back(state.error_code);
     // Append a 16-bit value in network byte order.
     append_u16_be(payload, 0);
     // Append a 32-bit value in network byte order.
-    append_u32_be(payload, state.active_session);
+    append_u32_be(payload, 0);
     // Append a 32-bit value in network byte order.
     append_u32_be(payload, state.dropped_telemetry);
     // Append a 32-bit value in network byte order.
-    append_u32_be(payload, state.recording_overruns);
+    append_u32_be(payload, 0);
     return make_frame(kState, payload);
 }
 
@@ -255,37 +235,6 @@ vector<uint8_t> make_command_result_packet(const CommandResult& result) {
     return make_frame(kCommandResult, payload);
 }
 
-// Encode an archive page with its file IDs, names and next cursor.
-vector<uint8_t> make_file_list_packet(uint32_t next_cursor, const vector<FileEntry>& entries) {
-    if (entries.size() > kMaxFileListEntries) {
-        // Reject invalid input.
-        throw invalid_argument("too many file-list entries");
-    }
-
-    string text = "next_cursor=" + to_string(next_cursor) + "\n";
-    for (const auto& entry : entries) {
-        if (entry.id == 0 || entry.basename.empty() ||
-            entry.basename.size() > kMaxBasenameBytes ||
-            !valid_utf8(entry.basename) ||
-            entry.basename.size() < 4 ||
-            entry.basename.compare(entry.basename.size() - 4, 4, ".wav") != 0 ||
-            entry.basename.find_first_of("\t\r\n/\\") != string::npos ||
-            entry.basename == "." || entry.basename == "..") {
-            // Reject invalid input.
-            throw invalid_argument("invalid archive basename");
-        }
-        text += to_string(entry.id) + "\t" + entry.basename + "\n";
-
-        if (text.size() > kMaxFileListPayloadBytes) {
-            // Reject invalid input.
-            throw invalid_argument("file-list page exceeds payload limit");
-        }
-    }
-
-    return make_frame(kFileList, vector<uint8_t>(text.begin(), text.end()));
-}
-
-// Encode waveform samples and spectrum magnitudes in a telemetry frame.
 vector<uint8_t> make_data_packet(
     const array<float, kWaveformSamples>& waveform,
     const array<float, kSpectrumSamples>& spectrum) {
@@ -316,8 +265,6 @@ bool valid_frame_payload(uint8_t type, size_t length) {
     switch (type) {
         // Handle kData.
         case kData: return length == kDataPayloadBytes;
-        // Handle kFileList.
-        case kFileList: return length <= kMaxFileListPayloadBytes;
         // Handle kState.
         case kState: return length == kStatePayloadBytes;
         // Handle kCommandResult.
@@ -327,62 +274,6 @@ bool valid_frame_payload(uint8_t type, size_t length) {
     }
 }
 
-// Validate that the archive filename uses valid UTF-8.
-bool valid_utf8(const string& value) {
-    size_t index = 0;
-    while (index < value.size()) {
-        const auto first = static_cast<unsigned char>(value[index]);
-
-        size_t continuation_count = 0;
-
-        uint32_t code_point = 0;
-
-        if (first <= 0x7f) {
-            // Advance this index/counter for the next item.
-            ++index;
-            continue;
-        }
-
-        if (first >= 0xc2 && first <= 0xdf) {
-            continuation_count = 1;
-
-            code_point = first & 0x1f;
-
-        } else if (first >= 0xe0 && first <= 0xef) {
-            continuation_count = 2;
-
-            code_point = first & 0x0f;
-
-        } else if (first >= 0xf0 && first <= 0xf4) {
-            continuation_count = 3;
-
-            code_point = first & 0x07;
-
-        } else {
-            return false;
-        }
-
-        if (index + continuation_count >= value.size()) return false;
-        for (size_t offset = 1; offset <= continuation_count; ++offset) {
-            const auto next = static_cast<unsigned char>(value[index + offset]);
-
-            if ((next & 0xc0) != 0x80) return false;
-
-            code_point = (code_point << 6) | (next & 0x3f);
-        }
-
-        if ((continuation_count == 2 && code_point < 0x800) ||
-            (continuation_count == 3 && code_point < 0x10000) ||
-            (code_point >= 0xd800 && code_point <= 0xdfff) ||
-            code_point > 0x10ffff) {
-            return false;
-        }
-        index += continuation_count + 1;
-    }
-    return true;
-}
-
-// Collect bytes received from the TCP stream.
 bool FrameDecoder::append(const uint8_t* bytes, size_t size) {
     constexpr size_t kMaxBufferedBytes = 1024 * 1024;
 
@@ -446,85 +337,11 @@ size_t FrameDecoder::buffered_bytes() const {
 }
 
 // Decoded message contents.
-bool parse_decimal_id(const string& text, uint32_t& value) {
-    if (text.empty()) return false;
-
-    value = 0;
-    for (char character : text) {
-        if (character < '0' || character > '9') return false;
-
-        unsigned digit = character - '0';
-
-        if (value > (UINT32_MAX - digit) / 10) return false;
-
-        value = value * 10 + digit;
-    }
-    return true;
-}
-
-// Decode the archive cursor and validated file entries.
-bool parse_file_list(const vector<uint8_t>& payload, FileListPacket& result) {
-    if (payload.size() > kMaxFileListPayloadBytes) return false;
-    const string text(payload.begin(), payload.end());
-
-    if (!valid_utf8(text)) return false;
-
-    const auto first_newline = text.find('\n');
-
-    if (first_newline == string::npos || text.compare(0, 12, "next_cursor=") != 0) {
-        return false;
-    }
-
-    string cursor_text = text.substr(12, first_newline - 12);
-
-    if (!parse_decimal_id(cursor_text, result.next_cursor)) return false;
-
-    // Clear the previous contents.
-    result.entries.clear();
-
-    vector<uint32_t> seen_ids;
-
-    size_t start = first_newline + 1;
-    while (start < text.size()) {
-        const auto end = text.find('\n', start);
-
-        if (end == string::npos) return false;
-
-        const auto tab = text.find('\t', start);
-
-        if (tab == string::npos || tab >= end) return false;
-
-        uint32_t id = 0;
-
-        string id_text = text.substr(start, tab - start);
-
-        if (!parse_decimal_id(id_text, id) || id == 0) return false;
-
-        const auto name = text.substr(tab + 1, end - tab - 1);
-
-        if (name.empty() || name.size() > kMaxBasenameBytes ||
-            name.find_first_of("\t\r/\\") != string::npos ||
-            name == "." || name == ".." ||
-            result.entries.size() == kMaxFileListEntries ||
-            find(seen_ids.begin(), seen_ids.end(), id) != seen_ids.end()) {
-            return false;
-        }
-        // Append the item.
-        seen_ids.push_back(id);
-        // Append the item.
-        result.entries.push_back({id, name});
-
-        start = end + 1;
-    }
-    return true;
-}
-
-// Decode and validate the versioned system state payload.
 bool decode_state(const vector<uint8_t>& payload, State& state) {
     if (payload.size() != kStatePayloadBytes ||
-        payload[0] != kProtocolVersion || payload[1] > 5 ||
+        payload[0] != kProtocolVersion || (payload[1] != 0 && payload[1] != 5) ||
         payload[2] > 2 || !valid_gain_code(payload[3]) ||
-        payload[4] > 0x1f || payload[5] > 19 ||
+        payload[4] != 0 || payload[5] > 19 ||
         read_u16_be(payload.data() + 6) != 0) {
         return false;
     }
@@ -535,22 +352,19 @@ bool decode_state(const vector<uint8_t>& payload, State& state) {
 
     state.gain = payload[3];
 
-    state.storage_flags = payload[4];
 
     state.error_code = payload[5];
 
-    state.active_session = read_u32_be(payload.data() + 8);
 
     state.dropped_telemetry = read_u32_be(payload.data() + 12);
 
-    state.recording_overruns = read_u32_be(payload.data() + 16);
     return true;
 }
 
 // Decode and validate a command outcome payload.
 bool decode_command_result(const vector<uint8_t>& payload, CommandResult& result) {
     if (payload.size() != kCommandResultPayloadBytes ||
-        payload[0] < 1 || payload[0] > 9 || payload[1] > 3 ||
+        payload[0] < 1 || payload[0] > 2 || payload[1] > 3 ||
         read_u16_be(payload.data() + 2) != 0) {
         return false;
     }

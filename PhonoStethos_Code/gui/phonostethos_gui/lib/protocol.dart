@@ -13,7 +13,6 @@
  * - _decodeStatus(): validate and decode the fixed-size capability frame.
  * - _decodeState(): validate and decode the versioned transport/configuration state frame.
  * - _decodeCommandResult(): validate and decode the server's command acknowledgement.
- * - _decodeFileList(): validate archive text records, unique IDs, names and pagination.
  * - _decodeData(): decode finite big-endian waveform samples and nonnegative FFT magnitudes.
  * - encodeCommand(): encode a command ID and unsigned big-endian argument into exactly five bytes.
  * - spectrumDbfs(): convert linear peak amplitude to dBFS with a -120 dBFS display floor.
@@ -30,8 +29,6 @@
 // implemented in the corresponding project headers and source files.
 
 
-// Import strict UTF-8 decoding of archive names.
-import 'dart:convert';
 // Import square-root/logarithm functions used to display spectrum amplitudes.
 import 'dart:math' as math;
 // Import byte arrays and explicit big-endian integer/float access.
@@ -42,7 +39,6 @@ const int dataType = 0x01;
 // Initialize status Type to 0x02.
 const int statusType = 0x02;
 // Initialize file List Type to 0x03.
-const int fileListType = 0x03;
 // Initialize state Type to 0x04.
 const int stateType = 0x04;
 // Initialize command Result Type to 0x05.
@@ -50,7 +46,6 @@ const int commandResultType = 0x05;
 // Initialize max Payload Bytes to 16384.
 const int maxPayloadBytes = 16384;
 // Initialize max File List Payload Bytes to 8192.
-const int maxFileListPayloadBytes = 8192;
 // Initialize waveform Length to 1024.
 const int waveformLength = 1024;
 // Initialize spectrum Length to 512.
@@ -79,29 +74,14 @@ enum Command {
   // Call setMode with the arguments shown here.
   setMode(1),
   // Call setGain with the arguments shown here.
-  setGain(2),
-  // Call startRecording with the arguments shown here.
-  startRecording(3),
-  // Call stopRecording with the arguments shown here.
-  stopRecording(4),
-  // Call playAudio with the arguments shown here.
-  playAudio(5),
-  // Call stopPlayback with the arguments shown here.
-  stopPlayback(6),
-  // Call ejectStorage with the arguments shown here.
-  ejectStorage(7),
-  // Call getArchive with the arguments shown here.
-  getArchive(8),
-  // Resolve the selected file ID and request deletion in FileIO.
-  deleteRecording(9);
-
+  setGain(2);
   const Command(this.value);
   // Declare value for this operation.
   final int value;
 }
 
 // Give the following named choices distinct typed values.
-enum Transport { live, recording, playback, stopping, ejecting, error }
+enum Transport { live, error }
 
 // Give the following named choices distinct typed values.
 enum CommandOutcome { completed, acceptedPending, rejected, failed }
@@ -113,18 +93,9 @@ abstract class ServerMessage {
 // Declare StatusMessage and its related operations/state.
 class StatusMessage extends ServerMessage {
   const StatusMessage({
-    required this.storageMounted,
-    required this.allowRecord,
-    required this.allowPlayback,
     required this.errorCode,
   });
 
-  // Declare storage Mounted for this operation.
-  final bool storageMounted;
-  // Declare allow Record for this operation.
-  final bool allowRecord;
-  // Declare allow Playback for this operation.
-  final bool allowPlayback;
   // Declare error Code for this operation.
   final int errorCode;
 }
@@ -135,11 +106,8 @@ class StateMessage extends ServerMessage {
     required this.transport,
     required this.filter,
     required this.gain,
-    required this.storageFlags,
     required this.errorCode,
-    required this.activeSession,
     required this.droppedTelemetry,
-    required this.recordingOverruns,
   });
 
   // Declare transport for this operation.
@@ -148,16 +116,10 @@ class StateMessage extends ServerMessage {
   final int filter;
   // Declare gain for this operation.
   final int gain;
-  // Declare storage Flags for this operation.
-  final int storageFlags;
   // Declare error Code for this operation.
   final int errorCode;
-  // Declare active Session for this operation.
-  final int activeSession;
   // Declare dropped Telemetry for this operation.
   final int droppedTelemetry;
-  // Declare recording Overruns for this operation.
-  final int recordingOverruns;
 }
 
 // Declare CommandResultMessage and its related operations/state.
@@ -170,26 +132,6 @@ class CommandResultMessage extends ServerMessage {
   final CommandOutcome outcome;
   // Declare detail for this operation.
   final int detail;
-}
-
-// Declare FileEntry and its related operations/state.
-class FileEntry {
-  const FileEntry({required this.id, required this.basename});
-
-  // Declare id for this operation.
-  final int id;
-  // Declare basename for this operation.
-  final String basename;
-}
-
-// Declare FileListMessage and its related operations/state.
-class FileListMessage extends ServerMessage {
-  const FileListMessage({required this.nextCursor, required this.entries});
-
-  // Declare next Cursor for this operation.
-  final int nextCursor;
-  // Declare entries for this operation.
-  final List<FileEntry> entries;
 }
 
 // Declare DataMessage and its related operations/state.
@@ -279,12 +221,6 @@ class FrameDecoder {
           expected = (waveformLength + spectrumLength) * 4;
           // Leave the current loop or switch branch.
           break;
-        // Handle the fileListType choice in this switch.
-        case fileListType:
-          // Set expected to maxFileListPayloadBytes.
-          expected = maxFileListPayloadBytes;
-          // Leave the current loop or switch branch.
-          break;
         // Handle the stateType choice in this switch.
         case stateType:
           // Set expected to 20.
@@ -299,13 +235,7 @@ class FrameDecoder {
           break;
       }
       // Initialize wrong Length to length != expected.
-      bool wrongLength = length != expected;
-      // Test the condition type == fileListType.
-      if (type == fileListType) {
-        // Archive payloads have variable length.
-        wrongLength =
-            length > expected;
-      }
+      final wrongLength = length != expected;
       // Test the condition expected < 0 || wrongLength.
       if (expected < 0 || wrongLength) {
         // Mark the frame decoder failed and reject the malformed stream.
@@ -325,12 +255,6 @@ class FrameDecoder {
         case dataType:
           // Call messages.add with the arguments shown here.
           messages.add(_decodeData(payload));
-          // Leave the current loop or switch branch.
-          break;
-        // Handle the fileListType choice in this switch.
-        case fileListType:
-          // Call messages.add with the arguments shown here.
-          messages.add(_decodeFileList(payload));
           // Leave the current loop or switch branch.
           break;
         // Handle the stateType choice in this switch.
@@ -365,17 +289,14 @@ class FrameDecoder {
 
   // Validate and decode the fixed-size capability frame.
   StatusMessage _decodeStatus(List<int> bytes) {
-    // Test the condition bytes[0] > 1 || bytes[1] > 1 || bytes[2] > 1 || bytes[3] > 19.
-    if (bytes[0] > 1 || bytes[1] > 1 || bytes[2] > 1 || bytes[3] > 19) {
+    // Test the condition bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] > 19.
+    if (bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] > 19) {
       // Mark the frame decoder failed and reject the malformed stream.
       _fail('Invalid Status payload');
     }
     // Return StatusMessage( to the caller.
     // Set the error Code property of this widget/record.
     return StatusMessage(
-      storageMounted: bytes[0] == 1,
-      allowRecord: bytes[1] == 1,
-      allowPlayback: bytes[2] == 1,
       errorCode: bytes[3],
     );
   }
@@ -395,10 +316,10 @@ class FrameDecoder {
     // Test the condition bytes[0] != 1 ||.
     // Call data.getUint16 with the arguments shown here.
     if (bytes[0] != 1 ||
-        bytes[1] >= Transport.values.length ||
+        (bytes[1] != 0 && bytes[1] != 5) ||
         bytes[2] > 2 ||
         !validGain ||
-        bytes[4] > 0x1f ||
+        bytes[4] != 0 ||
         bytes[5] > 19 ||
         data.getUint16(6, Endian.big) != 0) {
       // Mark the frame decoder failed and reject the malformed stream.
@@ -408,20 +329,14 @@ class FrameDecoder {
     // Set the transport property of this widget/record.
     // Set the filter property of this widget/record.
     // Set the gain property of this widget/record.
-    // Set the storage Flags property of this widget/record.
     // Set the error Code property of this widget/record.
-    // Set the active Session property of this widget/record.
     // Set the dropped Telemetry property of this widget/record.
-    // Set the recording Overruns property of this widget/record.
     return StateMessage(
-      transport: Transport.values[bytes[1]],
+      transport: bytes[1] == 0 ? Transport.live : Transport.error,
       filter: bytes[2],
       gain: bytes[3],
-      storageFlags: bytes[4],
       errorCode: bytes[5],
-      activeSession: data.getUint32(8, Endian.big),
       droppedTelemetry: data.getUint32(12, Endian.big),
-      recordingOverruns: data.getUint32(16, Endian.big),
     );
   }
 
@@ -447,90 +362,6 @@ class FrameDecoder {
       outcome: CommandOutcome.values[bytes[1]],
       detail: data.getUint32(4, Endian.big),
     );
-  }
-
-  // Validate archive text records, unique IDs, names and pagination.
-  FileListMessage _decodeFileList(Uint8List payload) {
-    // Initialize text to utf8.decode(payload, allowMalformed: false).
-    final text = utf8.decode(payload, allowMalformed: false);
-    // Initialize lines to text.split('\n').
-    final lines = text.split('\n');
-    // Test the condition lines.isEmpty || !lines.first.startsWith('next_cursor=').
-    if (lines.isEmpty || !lines.first.startsWith('next_cursor=')) {
-      // Mark the frame decoder failed and reject the malformed stream.
-      _fail('Invalid FileList header');
-    }
-    // Initialize cursor Text to lines.first.substring('next_cursor='.length).
-    final cursorText = lines.first.substring('next_cursor='.length);
-    // Declare cursor for this operation.
-    int? cursor;
-    // Test the condition RegExp(r'^[0-9]+$').hasMatch(cursorText).
-    if (RegExp(r'^[0-9]+$').hasMatch(cursorText)) {
-      // Set cursor to int.tryParse(cursorText).
-      cursor = int.tryParse(cursorText);
-    }
-    // Test the condition cursor == null || cursor < 0 || cursor > 0xffffffff.
-    if (cursor == null || cursor < 0 || cursor > 0xffffffff) {
-      // Mark the frame decoder failed and reject the malformed stream.
-      _fail('Invalid FileList cursor');
-    }
-    // Initialize entries to <FileEntry>[].
-    final entries = <FileEntry>[];
-    // Initialize seen Ids to <int>{}.
-    final seenIds = <int>{};
-    // Initialize records to lines.skip(1).toList().
-    final records = lines.skip(1).toList();
-    // Test the condition records.isNotEmpty && records.last.isEmpty. If true, call records.removelast with the arguments shown here.
-    if (records.isNotEmpty && records.last.isEmpty) records.removeLast();
-    // Visit the specified items/indexes in order.
-    for (final line in records) {
-      // Initialize separator to line.indexOf('\t').
-      final separator = line.indexOf('\t');
-      // Test the condition separator <= 0 ||.
-      // Call line.indexOf with the arguments shown here.
-      if (separator <= 0 || separator == line.length - 1 || line.indexOf('\t', separator + 1) >= 0) {
-        // Mark the frame decoder failed and reject the malformed stream.
-        _fail('Invalid FileList entry');
-      }
-      // Initialize id Text to line.substring(0, separator).
-      final idText = line.substring(0, separator);
-      // Declare id for this operation.
-      int? id;
-      // Test the condition RegExp(r'^[0-9]+$').hasMatch(idText).
-      if (RegExp(r'^[0-9]+$').hasMatch(idText)) {
-        // Set id to int.tryParse(idText).
-        id = int.tryParse(idText);
-      }
-      // Initialize name to line.substring(separator + 1).
-      final name = line.substring(separator + 1);
-      // Test the condition id == null ||.
-      // Call utf8.encode with the arguments shown here.
-      // Call name.contains with the arguments shown here.
-      // Call name.contains with the arguments shown here.
-      // Call name.contains with the arguments shown here.
-      if (id == null ||
-          id == 0 ||
-          id > 0xffffffff ||
-          !seenIds.add(id) ||
-          utf8.encode(name).length > 128 ||
-          name == '.' ||
-          name == '..' ||
-          name.contains('/') ||
-          name.contains('\\') ||
-          name.contains('\r') ||
-          !name.endsWith('.wav')) {
-        // Mark the frame decoder failed and reject the malformed stream.
-        _fail('Invalid FileList identity or basename');
-      }
-      // Call entries.add with the arguments shown here.
-      entries.add(FileEntry(id: id, basename: name));
-      // Test the condition entries.length > 32. If true, mark the frame decoder failed and reject the malformed stream.
-      if (entries.length > 32) _fail('FileList page contains too many entries');
-    }
-    // Test the condition !text.endsWith('\n'). If true, mark the frame decoder failed and reject the malformed stream.
-    if (!text.endsWith('\n')) _fail('FileList records must end with newline');
-    // Return FileListMessage(nextCursor: cursor, entries: entries) to the caller.
-    return FileListMessage(nextCursor: cursor, entries: entries);
   }
 
   // Decode finite big-endian waveform samples and nonnegative FFT magnitudes.

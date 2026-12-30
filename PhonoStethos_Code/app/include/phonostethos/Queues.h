@@ -26,7 +26,6 @@
 // Prevent repeated inclusion of this header.
 #pragma once
 
-// Defines shared audio constants, runtime options, telemetry and archive identities.
 #include "phonostethos/RuntimeTypes.h"
 // Defines and validates the client/server binary protocol.
 #include "phonostethos/protocol.h"
@@ -48,7 +47,6 @@
 #include <pthread.h>
 // clock_gettime() and timespec for the monotonic deadline.
 #include <time.h>
-// Variable-size byte frames and archive entry lists.
 #include <vector>
 // std::move to transfer a message or frame into a queue.
 #include <utility>
@@ -79,34 +77,6 @@ enum class WorkerResultCode : uint8_t {
     CLIENT_DISCONNECTED,
     // Audio initialization result.
     AUDIO_READY,
-    // FileIO initialization and storage status.
-    FILEIO_READY,
-    // USB mount or storage status changed.
-    STORAGE_CHANGED,
-    // Capture suspension completed.
-    CAPTURE_SUSPENDED,
-    // Live capture resumption completed.
-    CAPTURE_RESUMED,
-    // AudioDSP started playback.
-    PLAYBACK_STARTED,
-    // AudioDSP stopped playback.
-    PLAYBACK_STOPPED,
-    // FileIO returned the recording-open result.
-    OPEN_READY,
-    // FileIO finalized the recording.
-    RECORD_CLOSED,
-    // FileIO returned the playback preparation result.
-    PLAYBACK_READY,
-    // AudioDSP reached playback completion or a playback error.
-    PLAYBACK_FINISHED,
-    // FileIO closed the playback file.
-    PLAYBACK_CLOSED,
-    // FileIO returned the archive listing.
-    ARCHIVE_READY,
-    // FileIO returned the deletion result.
-    RECORDING_DELETED,
-    // FileIO returned the eject result.
-    STORAGE_EJECTED,
 };
 
 // One queue item. kind says which fields Main should read:
@@ -124,16 +94,11 @@ struct MainMessage {
     WorkerResultCode result_code = WorkerResultCode::AUDIO_READY;
     // Zero means no error; nonzero identifies the failure.
     uint8_t error_code = 0;
-    // Worker-reported storage capabilities.
-    uint8_t storage_flags = 0;
-    // File identities returned by an archive request.
-    vector<ArchiveIdentity> archive;
 };
 
 // ================= QUEUE: workers/Network -> Main =============
 // Actual mechanism: std::deque<MainMessage> + pthread mutex + condition variable.
 // Multiple producers enqueue at the BACK; Main alone dequeues from the FRONT.
-// Network adds GUI commands and connection events; FileIO/AudioDSP add results.
 // available_ wakes Main when an item arrives; queue_ stores the actual message.
 // Main later calls processMessage() to decide whether it is a command or result.
 class CommandQueue {
@@ -295,7 +260,6 @@ private:
 
 // ================= QUEUE: Main -> Network ====================
 // ControlReplyQueue stores already serialized StatusPacket, State, CommandResult and
-// archive frames in a std::deque. Each enqueue adds at the BACK; Network takes
 // from the FRONT, preserving FIFO order. The mutex protects that container.
 // Network polls it in send_next_frame(); this queue has no condition variable.
 // The queue stores bytes; only Network sends those bytes through the TCP socket.
@@ -366,7 +330,6 @@ private:
 // Storage: DataPacket packet_ + has_packet_ flag, protected by mutex_.
 // AudioDSP may replace a waiting old snapshot so the GUI gets recent data.
 // Both sides use trylock: if busy, they skip this attempt instead of waiting.
-// This channel carries waveform/FFT display data, not recording/playback samples.
 class DataQueue {
 public:
     // Prepare protection for the one snapshot slot.

@@ -7,7 +7,7 @@ case "$MODE" in
     host|pi) ;;
     *) echo "Usage: $0 [pi|host]" >&2; exit 2 ;;
 esac
-for item in FFTW/FftwTest DSP/DspTest Pthreads/PthreadTest Protocol/ProtocolTest FileIO/FileIOTest; do
+for item in FFTW/FftwTest DSP/DspTest Pthreads/PthreadTest Protocol/ProtocolTest; do
     folder=${item%/*}
     program=${item##*/}
     if [ "$MODE" = host ]; then
@@ -24,4 +24,4 @@ for item in FFTW/FftwTest DSP/DspTest Pthreads/PthreadTest Protocol/ProtocolTest
     echo "Running $folder / $program"
     "$executable"
 done
-echo "PASS: all five automatic software component tests"
+echo "PASS: all four automatic software component tests"

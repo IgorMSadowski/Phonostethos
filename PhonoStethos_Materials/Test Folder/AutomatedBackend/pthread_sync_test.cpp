@@ -18,8 +18,7 @@
 // implemented in the corresponding project headers and source files.
 
 
-// Include the CircularBuffer class/types used here; implements the shared PCM16 circular sample buffer.
-#include "phonostethos/CircularBuffer.h"
+
 // Include the shared message queues and their payload types.
 #include "phonostethos/Queues.h"
 
@@ -35,60 +34,6 @@
 
 // Keep these helpers local to this source file.
 namespace {
-// Group the related fields in one plain data record.
-struct Transfer {
-    // Declare buffer for this operation.
-    CircularBuffer buffer{31};
-    // Initialize received to 0.
-    size_t received = 0;
-};
-
-// Force wrap-around and full-buffer retries while the other thread consumes.
-void* produce(void* context) {
-    // Initialize transfer to *static_cast<Transfer*>(context).
-    auto& transfer = *static_cast<Transfer*>(context);
-    // Visit the specified items/indexes in order.
-    for (int block = 0; block < 1000; ++block) {
-        // Complete this expression or declaration.
-        std::array<int16_t, 15> samples{};
-        // Visit the specified items/indexes in order.
-        for (int i = 0; i < 15; ++i) samples[i] = block * 15 + i;
-        // Repeat this block while its condition remains true; recheck shared state on each pass.
-        while (!transfer.buffer.push(samples.data(), samples.size())) {
-            // Let the consumer free buffer space.
-            const timespec pause{0, 100'000};
-            nanosleep(&pause, nullptr);
-        }
-    }
-    // Close this sample buffer's production gate while preserving accepted samples for draining.
-    transfer.buffer.stop_producing();
-    // Return nullptr to the caller.
-    return nullptr;
-}
-
-void* consume(void* context) {
-    // Initialize transfer to *static_cast<Transfer*>(context).
-    auto& transfer = *static_cast<Transfer*>(context);
-    // Complete this expression or declaration.
-    std::array<int16_t, 7> samples{};
-    // Repeat this block while its condition remains true; recheck shared state on each pass.
-    while (true) {
-        // Initialize count to transfer.buffer.pop(samples.data(), samples.size()).
-        const auto count = transfer.buffer.pop(samples.data(), samples.size());
-        // Visit the specified items/indexes in order.
-        for (size_t i = 0; i < count; ++i) {
-            // Verify this expected result; fail the test if it is not satisfied.
-            assert(samples[i] == static_cast<int>(transfer.received));
-            // Advance this index/counter for the next item.
-            ++transfer.received;
-        }
-        // Test the condition transfer.buffer.stopped() && transfer.buffer.isEmpty(). If true, leave the current loop or switch branch.
-        if (transfer.buffer.stopped() && transfer.buffer.isEmpty()) break;
-    }
-    // Return nullptr to the caller.
-    return nullptr;
-}
-
 void* enqueue_results(void* context) {
     // Initialize queue to *static_cast<CommandQueue*>(context).
     auto& queue = *static_cast<CommandQueue*>(context);
@@ -121,31 +66,6 @@ void* wait_for_close(void* context) {
 
 // Run this standalone test and return success only if its checks pass.
 int main() {
-    // Declare transfer for this operation.
-    Transfer transfer;
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(transfer.buffer.begin_session());
-    // Declare producer for this operation.
-    pthread_t producer, consumer;
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(pthread_create(&consumer, nullptr, consume, &transfer) == 0);
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(pthread_create(&producer, nullptr, produce, &transfer) == 0);
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(pthread_join(producer, nullptr) == 0);
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(pthread_join(consumer, nullptr) == 0);
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(transfer.received == 15000);
-    // Initialize sample to 42.
-    int16_t sample = 42;
-    // STOP forbids later pushes.
-    assert(!transfer.buffer.push(&sample, 1));
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(transfer.buffer.begin_session());
-    // The next session inherits no samples.
-    assert(transfer.buffer.isEmpty());
-
     // Declare queue for this operation.
     CommandQueue queue;
     // Declare first for this operation.

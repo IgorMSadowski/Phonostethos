@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import wave
 from pathlib import Path
 
 
@@ -70,16 +69,6 @@ def connect_when_ready(port, server):
 
 
 def check_server(executable, directory):
-    wav = directory / "GENERAL_20261123_120000_000001.wav"
-    with wave.open(str(wav), "wb") as audio:
-        audio.setnchannels(1)
-        audio.setsampwidth(2)
-        audio.setframerate(8000)
-        # An empty but valid WAV isolates the EOF control transition. ALSA null
-        # consumes audio without wall-clock pacing, so longer files can trigger
-        # intentional buffer-underflow handling rather than normal EOF.
-        # runtime-test separately checks sample transfer with a nonempty WAV.
-        audio.writeframes(b"")
     led = directory / "led-bytes"
     led.touch()
     with socket.socket() as probe:
@@ -90,7 +79,6 @@ def check_server(executable, directory):
         server = subprocess.Popen([
             executable, "--bind", "127.0.0.1", "--port", str(port),
             "--capture-pcm", "null", "--playback-pcm", "null",
-            "--storage", str(directory), "--allow-unmounted-storage",
             "--led-device", str(led),
         ], stdout=log, stderr=log)
         try:
@@ -108,20 +96,12 @@ def check_server(executable, directory):
                 # Invalid gain.
                 assert send_command(client, 2, 99)[1] == 2
 
-                client.sendall(struct.pack("!BI", 8, 0))
-                listing = wait_for(client, 3).decode()
-                file_id = int(listing.splitlines()[1].split("\t")[0])
-                assert wait_for(client, 5, command=8)[1] == 0
-                assert send_command(client, 5, file_id)[1] == 0
-                # EOF cleanup must restore LIVE.
-                wait_for(client, 4, transport=0)
-
-                # This caught missing snd_pcm_prepare() after draining playback:
-                # repeated audio errors flooded Main and delayed later replies.
-                assert send_command(client, 2, 1)[1] == 0
-                assert send_command(client, 5, 0xffffffff)[1] == 2
-                assert send_command(client, 9, file_id)[1] == 0
-                assert not wav.exists()
+                for mode in [0, 1, 2]:
+                    assert send_command(client, 1, mode)[1] == 0
+                assert send_command(client, 1, 3)[1] == 2
+                data = wait_for(client, 1)
+                assert len(data) == 6144
+                assert all(x == x for x in struct.unpack("!1536f", data))
         finally:
             server.send_signal(signal.SIGTERM)
             try:
@@ -139,4 +119,4 @@ def check_server(executable, directory):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="phono-controller-test-") as path:
         check_server(sys.argv[1], Path(path))
-    print("PASS: gain codes, TCP fragments, playback/EOF/live transition and archive commands")
+    print("PASS: gain, mode, TCP fragments and live telemetry")

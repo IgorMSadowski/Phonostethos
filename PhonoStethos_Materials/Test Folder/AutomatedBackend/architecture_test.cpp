@@ -9,8 +9,7 @@
 
 
 
-// Include the CircularBuffer class/types used here; implements the shared PCM16 circular sample buffer.
-#include "phonostethos/CircularBuffer.h"
+
 // Include the shared message queues and their payload types.
 #include "phonostethos/Queues.h"
 
@@ -24,35 +23,6 @@ using namespace std;
 
 // Run this standalone test and return success only if its checks pass.
 int main() {
-    // Declare buffer for this operation.
-    CircularBuffer buffer{3};
-    // Complete this expression or declaration.
-    const array<int16_t, 1> rejected{0};
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(!buffer.push(rejected.data(), rejected.size()));
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(buffer.begin_session());
-    // Complete this expression or declaration.
-    const array<int16_t, 3> input{1, 2, 3};
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(buffer.push(input.data(), input.size()));
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(!buffer.begin_session());
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(!buffer.push(input.data(), 1));
-    // Close this sample buffer's production gate while preserving accepted samples for draining.
-    buffer.stop_producing();
-    // Complete this expression or declaration.
-    array<int16_t, 3> ordered{};
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(buffer.pop(ordered.data(), ordered.size()) == ordered.size());
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert((ordered == input));
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(buffer.isEmpty());
-    // Verify this expected result; fail the test if it is not satisfied.
-    assert(buffer.begin_session());
-
     // Declare commands for this operation.
     CommandQueue commands;
     // Declare command for this operation.
@@ -73,8 +43,8 @@ int main() {
     MainMessage result;
     // Set result.kind to MessageKind::WORKER_RESULT.
     result.kind = MessageKind::WORKER_RESULT;
-    // Set result.result code to WorkerResultCode::OPEN_READY.
-    result.result_code = WorkerResultCode::OPEN_READY;
+    // Set result.result code to WorkerResultCode::AUDIO_READY.
+    result.result_code = WorkerResultCode::AUDIO_READY;
     // Set result.operation id to 17.
     result.operation_id = 17;
     // Verify this expected result; fail the test if it is not satisfied.

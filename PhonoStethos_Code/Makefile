@@ -9,7 +9,7 @@ CXX := $(HOST_DIR)/bin/aarch64-linux-g++
 CXXFLAGS := -std=c++17 -O3 -Wall -Iapp/include -pthread
 
 # Libraries supplied by Buildroot.
-LDLIBS := -lasound -lfftw3f -lsndfile -ludev
+LDLIBS := -lasound -lfftw3f
 
 # All application source files.
 SRC := $(wildcard app/src/*.cpp)

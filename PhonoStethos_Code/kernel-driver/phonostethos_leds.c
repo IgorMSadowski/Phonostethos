@@ -2,13 +2,13 @@
  * PhonoStethos LED character device driver for the Raspberry Pi 4.
  *
  * LedDriver.cpp opens /dev/phonostethos_leds and writes one binary mask byte.
- * Bits 0–3 select the Heart, Lung, General and Recording LEDs, respectively.
+ * Bits 0–2 select the Heart, Lung and General LEDs, respectively.
  *
  * Main functions:
  * - set_gpio_function(): configure a GPIO as an input or output.
  * - set_led_mask(): turn each LED on or off according to the mask.
  * - led_open() / led_release(): associate the opened file with the GPIO mapping.
- * - led_write(): validate a mask and update all four LEDs.
+ * - led_write(): validate a mask and update all three LEDs.
  * - led_init() / led_exit(): register or remove the driver and its resources.
  *
  * References:
@@ -66,8 +66,8 @@ static dev_t device_number;
 static struct cdev led_cdev;
 // Device class created with class_create() and used by device_create().
 static struct class *led_class;
-// GPIOs in mask-bit order: Heart, Lung, General, Recording.
-static const unsigned int led_pins[4] = {17, 27, 24, 22};
+// GPIOs in mask-bit order: Heart, Lung, General.
+static const unsigned int led_pins[3] = {17, 27, 24};
 // Declare and initialize the kernel mutex protecting complete LED-mask updates.
 static DEFINE_MUTEX(led_lock);
 
@@ -101,16 +101,16 @@ static void set_gpio_function(unsigned int pin, unsigned int function)
     writel(value, &gpio->GPFSEL[register_index]);
 }
 
-// Apply the four-bit LED mask. Example: 0x05 turns Heart and General on.
+// Apply the three-bit LED mask. Example: 0x05 turns Heart and General on.
 static void set_led_mask(uint8_t mask)
 {
-    // Index for the four-LED loop.
+    // Index for the three-LED loop.
     unsigned int index;
     // Update each LED.
-    for (index = 0; index < 4; index++) {
+    for (index = 0; index < 3; index++) {
         // GPIO number corresponding to this mask bit.
         unsigned int pin = led_pins[index];
-        // Physical GPIO bit mask; all four pins are in register bank 0 (GPIO 0–31).
+        // Physical GPIO bit mask; all three pins are in register bank 0 (GPIO 0–31).
         unsigned int gpio_bit = 1U << pin;
         // Test the LED's logical mask bit: 1 = on, 0 = off.
         if (mask & (1U << index)) {
@@ -143,7 +143,7 @@ static int led_release(struct inode *inode, struct file *file)
     return 0;
 }
 
-// Kernel write callback: accept exactly one byte containing the four-bit mask.
+// Kernel write callback: accept exactly one byte containing the three-bit mask.
 // ssize_t: signed byte count (nonnegative on success, negative on error).
 // __user: marks an address in user space; const means the buffer is read-only here.
 // size_t: unsigned byte count requested by the application.
@@ -165,13 +165,13 @@ static ssize_t led_write(struct file *file, const char __user *buffer, size_t le
     // Copy the mask into kernel memory or report an invalid user address.
     if (copy_from_user(&mask, buffer, 1) != 0) return -EFAULT;
 
-    // Only the four low bits are valid (0x00–0x0F).
-    if (mask > 0x0F) return -EINVAL;
+    // Only the three low bits are valid (0x00–0x07).
+    if (mask > 0x07) return -EINVAL;
 
     /* API: mutex_lock(mutex) / mutex_unlock(mutex)
      * Documentation: https://docs.kernel.org/locking/mutex-design.html
      * mutex_lock() acquires the kernel mutex, waiting if another writer owns it.
-     * mutex_unlock() releases it so the next writer can update all four LEDs.
+     * mutex_unlock() releases it so the next writer can update all three LEDs.
      * This prevents two simultaneous mask writes from being mixed together.
      */
     mutex_lock(&led_lock);
@@ -201,7 +201,7 @@ static int __init led_init(void)
 {
     // Return code from initialization APIs.
     int result;
-    // Index for the four-LED loop.
+    // Index for the three-LED loop.
     unsigned int index;
     // Kernel device structure returned by device_create(); represents the published device.
     struct device *device;
@@ -218,7 +218,7 @@ static int __init led_init(void)
     if (gpio == NULL) return -ENOMEM;
     // Clear all output latches before configuring the LEDs as outputs.
     set_led_mask(0);
-    for (index = 0; index < 4; index++) {
+    for (index = 0; index < 3; index++) {
         // Configure each LED GPIO as an output (function 001).
         set_gpio_function(led_pins[index], 1);
     }
@@ -238,7 +238,7 @@ static int __init led_init(void)
     if (result < 0) {
         // Number allocation failed: restore the GPIOs and release the mapping.
         set_led_mask(0);
-        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        for (index = 0; index < 3; index++) set_gpio_function(led_pins[index], 0);
         iounmap(gpio);
         return result;
     }
@@ -250,7 +250,7 @@ static int __init led_init(void)
         // Character-device registration failed: release the number and GPIO mapping.
         unregister_chrdev_region(device_number, 1);
         set_led_mask(0);
-        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        for (index = 0; index < 3; index++) set_gpio_function(led_pins[index], 0);
         iounmap(gpio);
         return result;
     }
@@ -272,7 +272,7 @@ static int __init led_init(void)
         cdev_del(&led_cdev);
         unregister_chrdev_region(device_number, 1);
         set_led_mask(0);
-        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        for (index = 0; index < 3; index++) set_gpio_function(led_pins[index], 0);
         iounmap(gpio);
         return result;
     }
@@ -285,7 +285,7 @@ static int __init led_init(void)
         cdev_del(&led_cdev);
         unregister_chrdev_region(device_number, 1);
         set_led_mask(0);
-        for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+        for (index = 0; index < 3; index++) set_gpio_function(led_pins[index], 0);
         iounmap(gpio);
         return result;
     }
@@ -299,7 +299,7 @@ static int __init led_init(void)
 // Release the driver's resources when the kernel unloads the module (rmmod).
 static void __exit led_exit(void)
 {
-    // Index for the four-LED loop.
+    // Index for the three-LED loop.
     unsigned int index;
 
     /* API: device_destroy(class, number)
@@ -314,7 +314,7 @@ static void __exit led_exit(void)
     unregister_chrdev_region(device_number, 1);
     // Turn off all LEDs and return the pins to input mode.
     set_led_mask(0);
-    for (index = 0; index < 4; index++) set_gpio_function(led_pins[index], 0);
+    for (index = 0; index < 3; index++) set_gpio_function(led_pins[index], 0);
 
     /* API: iounmap(mapped_address)
      * Documentation: https://docs.kernel.org/driver-api/device-io.html
@@ -328,5 +328,5 @@ module_init(led_init);
 module_exit(led_exit);
 // Module metadata, available through modinfo.
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Raspberry Pi 4 four-LED mask character driver");
+MODULE_DESCRIPTION("Raspberry Pi 4 three-LED mask character driver");
 MODULE_AUTHOR("Igor Sadowski");

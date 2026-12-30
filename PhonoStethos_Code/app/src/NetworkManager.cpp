@@ -11,7 +11,6 @@
  * Functions and data:
  * - startListening(), connected(): open the listener and report the client state.
  * - receiveCommand(): collect and decode a complete five-byte command.
- * - sendData(), sendStatus(), sendFileList(): encode data, status and archive messages.
  * - queue_control(): queue serialized replies for the Network thread.
  * - start(), stop(), run(): manage the Network worker and client connections.
  * - threadEntry(), set_network_thread_policy(): enter the worker and set CPU 3 / SCHED_OTHER.
@@ -212,15 +211,6 @@ bool NetworkManager::sendStatus(const phono::protocol::StatusPacket& status) {
     return true;
 }
 
-// Encode an archive page and enqueue it for Network.
-bool NetworkManager::sendFileList(uint32_t cursor, const vector<phono::protocol::FileEntry>& entries) {
-    // Queue the serialized reply for Network.
-    queue_control(phono::protocol::make_file_list_packet(cursor, entries));
-    return true;
-}
-
-// CONTROL: Main -> ControlReplyQueue -> Network TCP send. This preserves reply order.
-// Queue the serialized reply for Network.
 void NetworkManager::queue_control(vector<uint8_t> frame) {
     // Enqueue the message for the receiving thread.
     control_replies_.enqueue(move(frame));
@@ -365,7 +355,7 @@ void NetworkManager::set_network_thread_policy() {
     sched_param normal_priority{};
     /* API: pthread_setschedparam
      * Documentation: https://man7.org/linux/man-pages/man7/pthreads.7.html
-     * Request the scheduling policy and sched_priority stored in sched_param. FIFO 80 is AudioDSP and FIFO 50 is FileIO. SCHED_OTHER requires priority 0.
+     * Request the scheduling policy and sched_priority stored in sched_param. FIFO 80 is AudioDSP. SCHED_OTHER requires priority 0.
      */
     /* API: pthread_self
      * Documentation: https://man7.org/linux/man-pages/man7/pthreads.7.html

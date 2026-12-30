@@ -2,7 +2,6 @@
 
 DAEMON=/usr/bin/phonostethos-server
 PIDFILE=/var/run/phonostethos-server.pid
-STORAGE=/media/usb_storage
 MODULE=/lib/modules/$(uname -r)/extra/phonostethos_leds.ko
 
 case "$1" in
@@ -20,8 +19,7 @@ case "$1" in
         if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
             exit 0
         fi
-        mkdir -p "$STORAGE"
-        ALSA_CONFIG_PATH=/etc/phonostethos/asound.conf "$DAEMON" --bind 10.42.0.3 --port 8080 --storage "$STORAGE" --capture-pcm phono_capture_48k --playback-pcm "plughw:CARD=Headphones,DEV=0" </dev/null >/run/phonostethos-server.log 2>&1 &
+        ALSA_CONFIG_PATH=/etc/phonostethos/asound.conf "$DAEMON" --bind 10.42.0.3 --port 8080 --capture-pcm phono_capture_48k --playback-pcm "plughw:CARD=Headphones,DEV=0" </dev/null >/run/phonostethos-server.log 2>&1 &
         echo $! > "$PIDFILE"
         ;;
     stop)

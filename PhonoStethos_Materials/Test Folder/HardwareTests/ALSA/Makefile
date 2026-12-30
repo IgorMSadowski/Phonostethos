@@ -1,5 +1,5 @@
 # AlsaTest Makefile.
-# Compiles the standalone C program used to capture and play WAV audio.
+# Compiles the standalone C program used to transfer live PCM audio.
 
 # Test executable name.
 TARGET := AlsaTest
@@ -17,16 +17,16 @@ BUILD_DIR ?= build-pi
 FLAGS := -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra
 # Extra preprocessor and include options.
 CPPFLAGS :=
-# Link ALSA, libsndfile and the math library.
-LDLIBS := -lasound -lsndfile -lm
+# Link ALSA.
+LDLIBS := -lasound
 # Tool used to locate native library dependencies.
 PKG_CONFIG ?= pkg-config
 # With an empty compiler prefix, build for the laptop using its libraries.
 ifeq ($(strip $(CROSS_COMPILE)),)
-# Get ALSA and libsndfile include flags.
-CPPFLAGS += $(shell $(PKG_CONFIG) --cflags alsa sndfile)
+# Get ALSA include flags.
+CPPFLAGS += $(shell $(PKG_CONFIG) --cflags alsa)
 # Get native linker flags and add the math library.
-LDLIBS := $(shell $(PKG_CONFIG) --libs alsa sndfile) -lm
+LDLIBS := $(shell $(PKG_CONFIG) --libs alsa)
 endif
 
 # Declare the available tasks.

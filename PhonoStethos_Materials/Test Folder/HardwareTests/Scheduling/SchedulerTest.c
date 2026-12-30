@@ -150,16 +150,15 @@ static void* check_settings(void* argument) {
 // Run this standalone test and return success only if its checks pass.
 int main(void) {
     // Initialize tests to {.
-    Settings tests[4] = {
+    Settings tests[3] = {
         {"th_Main", 0, SCHED_OTHER, 0, false},
         {"th_Network", 3, SCHED_OTHER, 0, false},
-        {"th_AudioDSP", 1, SCHED_FIFO, 80, false},
-        {"th_FileIO", 2, SCHED_FIFO, 50, false}
+        {"th_AudioDSP", 1, SCHED_FIFO, 80, false}
     };
     // Initialize success to true.
     bool success = true;
     // Visit the specified items/indexes in order.
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         // Declare worker for this operation.
         pthread_t worker;
         // Initialize result to pthread_create(&worker, NULL, check_settings, &tests[i]).
@@ -182,7 +181,7 @@ int main(void) {
         return 1;
     }
     // Call puts with the arguments shown here.
-    puts("PASS: all four scheduling requests/readbacks match the design");
+    puts("PASS: all three scheduling requests/readbacks match the design");
     // Return 0 to the caller.
     return 0;
 }

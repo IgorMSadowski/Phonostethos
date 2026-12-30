@@ -11,7 +11,6 @@
  * Functions and data:
  * - startListening(), connected(): open the listener and report the client state.
  * - receiveCommand(): collect and decode a complete five-byte command.
- * - sendData(), sendStatus(), sendFileList(): encode data, status and archive messages.
  * - queue_control(): queue serialized replies for the Network thread.
  * - start(), stop(), run(): manage the Network worker and client connections.
  * - threadEntry(), set_network_thread_policy(): enter the worker and set CPU 3 / SCHED_OTHER.
@@ -33,7 +32,6 @@
 
 // The shared message queues and their payload types.
 #include "phonostethos/Queues.h"
-// Defines shared audio constants, runtime options, telemetry and archive identities.
 #include "phonostethos/RuntimeTypes.h"
 
 // Atomic flags and counters shared between threads.
@@ -41,7 +39,6 @@
 // POSIX mutex and condition-variable APIs.
 #include <pthread.h>
 
-// Variable-size byte frames and archive entry lists.
 #include <vector>
 
 using namespace std;
@@ -61,8 +58,6 @@ public:
     bool sendData(const DataPacket& packet);
     // Serialize capability flags and enqueue a control reply for Network.
     bool sendStatus(const phono::protocol::StatusPacket& status);
-    // Serialize one archive page and enqueue it for Network.
-    bool sendFileList(uint32_t cursor, const vector<phono::protocol::FileEntry>& entries);
 
     // Main queues control frames; only th_Network writes the socket.
     // Queue the serialized reply for Network.

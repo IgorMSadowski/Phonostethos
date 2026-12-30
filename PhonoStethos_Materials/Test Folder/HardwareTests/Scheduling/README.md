@@ -10,16 +10,15 @@ cd /tmp/phonostethos-tests/HardwareTests/Scheduling
 echo $?
 ```
 
-It creates four short-lived test threads, one at a time, requests the design settings and reads them back:
+It creates three short-lived test threads, one at a time, requests the design settings and reads them back:
 
 | Role | Core | Policy | Static priority | Nice |
 |---|---|---|---|---|
 | th_Main | 0 | SCHED_OTHER | 0 | 0 |
 | th_Network | 3 | SCHED_OTHER | 0 | 0 |
 | th_AudioDSP | 1 | SCHED_FIFO | 80 | Does not determine FIFO priority |
-| th_FileIO | 2 | SCHED_FIFO | 50 | Does not determine FIFO priority |
 
-Expected: four PASS lines, each with the requested CPU/policy/priority, then an overall PASS. Main and Network have the same scheduling priority; placing them on different cores is a separate setting.
+Expected: three PASS lines, each with the requested CPU/policy/priority, then an overall PASS. Main and Network have the same scheduling priority; placing them on different cores is a separate setting.
 
 APIs: pthread_create/join create and finish test threads; pthread_setaffinity_np/getaffinity_np set/check CPU masks; pthread_setschedparam/getschedparam set/check policy and static priority; setpriority/getpriority set/check nice on the thread's Linux TID.
 

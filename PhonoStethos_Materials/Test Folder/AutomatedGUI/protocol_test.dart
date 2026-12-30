@@ -38,13 +38,13 @@ void main() {
     // Initialize decoder to FrameDecoder().
     final decoder = FrameDecoder();
     // Verify this expected result; fail the test if it is not satisfied.
-    expect(decoder.add(<int>[statusType, 1, 1]), isEmpty);
+    expect(decoder.add(<int>[statusType, 0, 0]), isEmpty);
     // Initialize messages to decoder.add(<int>[0, 0]).
     final messages = decoder.add(<int>[0, 0]);
     // Verify this expected result; fail the test if it is not satisfied.
     expect(messages, hasLength(1));
     // Verify this expected result; fail the test if it is not satisfied.
-    expect((messages.first as StatusMessage).storageMounted, isTrue);
+    expect((messages.first as StatusMessage).errorCode, 0);
   });
 
   // Call test with the arguments shown here.
@@ -52,15 +52,15 @@ void main() {
     // Initialize payload to ByteData(20).
     final payload = ByteData(20)
       ..setUint8(0, 1)
-      ..setUint8(1, Transport.recording.index)
+      ..setUint8(1, Transport.live.index)
       ..setUint8(2, 1)
       ..setUint8(3, 3)
-      ..setUint8(4, 0x1b)
+      ..setUint8(4, 0)
       ..setUint8(5, 0)
       ..setUint16(6, 0, Endian.big)
-      ..setUint32(8, 0x12345678, Endian.big)
+      ..setUint32(8, 0, Endian.big)
       ..setUint32(12, 4, Endian.big)
-      ..setUint32(16, 2, Endian.big);
+      ..setUint32(16, 0, Endian.big);
     // Initialize decoder to FrameDecoder().
     final decoder = FrameDecoder();
     // Initialize message to decoder.
@@ -69,13 +69,13 @@ void main() {
         // Complete this expression or declaration.
         .single as StateMessage;
     // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.transport, Transport.recording);
+    expect(message.transport, Transport.live);
     // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.activeSession, 0x12345678);
+    expect(message.filter, 1);
     // Verify this expected result; fail the test if it is not satisfied.
     expect(message.droppedTelemetry, 4);
     // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.recordingOverruns, 2);
+    expect(message.gain, 3);
   });
 
   // Call test with the arguments shown here.
@@ -107,22 +107,8 @@ void main() {
   });
 
   // Call test with the arguments shown here.
-  test('file lists retain opaque server file IDs', () {
-    // Initialize text to 'next_cursor=91\n44\tHEART_20261101_143022_000001.wav\n'.
-    const text = 'next_cursor=91\n44\tHEART_20261101_143022_000001.wav\n';
-    // Initialize decoder to FrameDecoder().
-    final decoder = FrameDecoder();
-    // Initialize message to decoder.
-    final message = decoder
-        .add(_frame(fileListType, Uint8List.fromList(text.codeUnits)))
-        // Complete this expression or declaration.
-        .single as FileListMessage;
-    // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.nextCursor, 91);
-    // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.entries.single.id, 44);
-    // Verify this expected result; fail the test if it is not satisfied.
-    expect(message.entries.single.basename, startsWith('HEART_'));
+  test('removed frame type 0x03 is rejected', () {
+    expect(() => FrameDecoder().add(_frame(0x03, Uint8List(0))), throwsFormatException);
   });
 
   // Call test with the arguments shown here.

@@ -1,22 +1,17 @@
 /**
- * AudioEngine.cpp - AudioDSP worker: microphone, headphones, live filtering and WAV playback.
+ * AudioEngine.cpp - AudioDSP worker: microphone, headphones, live filtering.
  *
  * Connections:
  * AudioEngine.h declares the interface.
- * SystemController posts control requests to the audio mailbox.
- * FileIO exchanges PCM samples with this worker through the recording and playback buffers.
  * DspProcessor processes audio; DataQueue carries plots to Network.
  * Worker results go back to Main through CommandQueue.
  *
  * Functions and data:
  * - initAlsa(), readFrames(), writeFrames(): configure ALSA and transfer PCM frames.
- * - suspendCapture(), resumeCapture(): switch between live input and WAV playback.
  * - start(), stop(), ready(), run(): create, run and join the audio worker.
- * - request(), take_request(), apply_request(): submit, take and execute a mailbox request.
  * - threadEntry(), set_audio_thread_policy(): enter the worker and set CPU 1 / FIFO 80.
  * - configure_pcm(), recover_pcm(): configure and recover an ALSA stream.
  * - apply_output_gain(), write_output_block(): ramp gain, limit and play the samples.
- * - store_recording_block(), publish_visualization(): feed the recording buffer and DataQueue.
  * - post_result(): send a worker result to Main.
  */
 
@@ -64,52 +59,18 @@ using namespace std;
 
 // Construct AudioEngine with configuration, DSP, atomics, queues, and ring buffers
 // Options, DSP processor, filter mode, and gain
-// Recording flag and global error code
 // Control message queue and telemetry queue
 // Mutex protecting shared mode/gain configuration
 // Ring buffer for recorded samples
 // Ring buffer for playback samples
 // Atomic counter for dropped telemetry packets
-// Atomic counter for recording buffer overruns
 // ==================== CONSTRUCTOR AND DESTRUCTOR ====================
-AudioEngine::AudioEngine(
-    const Options& options, DspProcessor& dsp, atomic<unsigned>& mode, atomic<unsigned>& gain,
-    atomic<bool>& recording, atomic<unsigned>& error_code,
-    CommandQueue& messages, DataQueue& telemetry,
-    pthread_mutex_t& configuration_mutex,
-    CircularBuffer& recording_buffer,
-    CircularBuffer& playback_buffer,
-    atomic<uint32_t>& dropped_telemetry,
-    atomic<uint32_t>& recording_overruns)
-    // Reference to runtime options.
-    : options_(options),
-      // Reference to atomic filter mode.
-      mode_(mode),
-      // Reference to atomic gain code.
-      gain_(gain),
-      // Reference to atomic recording flag.
-      recording_(recording),
-      // Reference to atomic error code.
-      error_code_(error_code),
-      // Reference to main control queue.
-      messages_(messages),
-      // Reference to telemetry queue.
-      telemetry_(telemetry),
-      // Reference to configuration mutex.
-      configuration_mutex_(configuration_mutex),
-      // Reference to recording ring buffer.
-      recording_buffer_(recording_buffer),
-      // Reference to playback ring buffer.
-      playback_buffer_(playback_buffer),
-      // Reference to dropped telemetry counter.
-      dropped_telemetry_(dropped_telemetry),
-      // Reference to recording overrun counter.
-      recording_overruns_(recording_overruns),
-      // Reference to DspProcessor.
-      dsp_(dsp) {
-    // Initialize mutex guarding the single-slot request mailbox
-    if (pthread_mutex_init(&request_mutex_, nullptr) != 0) std::exit(EXIT_FAILURE);
-    // Initialize mutex guarding capture PCM teardown/reopen
+AudioEngine::AudioEngine(const Options& options, DspProcessor& dsp, atomic<unsigned>& mode,
+    atomic<unsigned>& gain, atomic<unsigned>& error_code, CommandQueue& messages,
+    DataQueue& telemetry, pthread_mutex_t& configuration_mutex, atomic<uint32_t>& dropped_telemetry)
+    : options_(options), mode_(mode), gain_(gain), error_code_(error_code), messages_(messages),
+      telemetry_(telemetry), configuration_mutex_(configuration_mutex),
+      dropped_telemetry_(dropped_telemetry), dsp_(dsp) {
     if (pthread_mutex_init(&capture_mutex_, nullptr) != 0) std::exit(EXIT_FAILURE);
 }
 
@@ -121,8 +82,6 @@ AudioEngine::~AudioEngine() {
      * pthread_mutex_destroy:
      * Releases resources associated with an initialized, unlocked mutex.
      */
-    // Destroy the request mailbox mutex
-    pthread_mutex_destroy(&request_mutex_);
     // Destroy the capture PCM mutex
     pthread_mutex_destroy(&capture_mutex_);
 }
@@ -172,8 +131,6 @@ bool AudioEngine::initAlsa() {
         // Initialization failed
         return false;
     }
-    // Publish capture handle atomically for stop()
-    capture_pcm_.store(capture_handle_);
 
     // Open playback PCM device
     // Playback stream, blocking mode
@@ -203,7 +160,10 @@ bool AudioEngine::initAlsa() {
         // Initialization failed
         return false;
     }
-    // Both capture and playback devices are ready
+    // Publish the capture handle only after both PCM devices are ready.
+    if (pthread_mutex_lock(&capture_mutex_) != 0) std::exit(EXIT_FAILURE);
+    capture_pcm_.store(capture_handle_);
+    pthread_mutex_unlock(&capture_mutex_);
     return true;
 }
 
@@ -229,48 +189,11 @@ int AudioEngine::writeFrames(const int16_t* buffer, int frames) {
 }
 
 // Drop buffered capture frames and stop capture stream
-bool AudioEngine::suspendCapture() {
-    // Return true if dropped cleanly
-    return capture_handle_ != nullptr && snd_pcm_drop(capture_handle_) >= 0;
-}
+
 
 // Reopening capture also recovers a device that was suspended or reconnected.
 // Close and reopen capture PCM device
-bool AudioEngine::resumeCapture() {
-    // Serialize against stop() accessing capture_pcm_
-    if (pthread_mutex_lock(&capture_mutex_) != 0) std::exit(EXIT_FAILURE);
-    // Clear atomic handle while reopening
-    capture_pcm_.store(nullptr);
-    // Close existing capture handle if open
-    if (capture_handle_ != nullptr) {
-        // Close old capture PCM handle
-        const int closed = snd_pcm_close(capture_handle_);
-        // Reset pointer
-        capture_handle_ = nullptr;
 
-        if (closed < 0) {
-            pthread_mutex_unlock(&capture_mutex_);
-            return false;
-        }
-    }
-    // Reopen capture PCM device
-    // Capture stream, blocking mode
-    int result = snd_pcm_open(&capture_handle_, options_.capture_pcm.c_str(), SND_PCM_STREAM_CAPTURE, 0);
-    // Reapply hw/sw PCM configuration
-    if (result >= 0) result = configure_pcm(capture_handle_);
-    // Clean up handle if configuration failed
-    if (result < 0 && capture_handle_ != nullptr) {
-        // Close partially opened handle
-        snd_pcm_close(capture_handle_);
-        // Reset pointer
-        capture_handle_ = nullptr;
-    }
-    // Store new handle (or nullptr on failure)
-    capture_pcm_.store(capture_handle_);
-    pthread_mutex_unlock(&capture_mutex_);
-    // Return true if reopen and configuration succeeded
-    return result >= 0;
-}
 
 // Read whether ALSA initialization completed successfully.
 bool AudioEngine::ready() const { return ready_.load(); }
@@ -335,27 +258,9 @@ void AudioEngine::stop() {
     }
 }
 
-// A mailbox holds one unprocessed control request; Main never changes ALSA directly.
 // CONTROL: Main deposits one request here; run() takes it before the next block.
 // Queue a single control request for the audio thread
-bool AudioEngine::request(Request request) {
-    // MAILBOX SEND (called by Main): hold the mutex while checking the slot
-    // AND copying the request, so AudioDSP cannot take a half-written record.
-    // Protect the request and its occupied flag.
-    if (pthread_mutex_lock(&request_mutex_) != 0) std::exit(EXIT_FAILURE);
 
-    if (stop_requested_.load() || has_request_) {
-        pthread_mutex_unlock(&request_mutex_);
-        return false;
-    }
-    // Copy the complete control record into the shared slot.
-    request_ = request;
-    // Occupied until AudioDSP takes it in run().
-    has_request_ = true;
-    pthread_mutex_unlock(&request_mutex_);
-    // Request accepted
-    return true;
-}
 
 // ==================== THREAD FLOW ====================
 
@@ -386,209 +291,79 @@ void AudioEngine::run() {
     array<float, kPeriodFrames> filtered{};
     // Current smoothed gain multiplier
     float applied_gain = phono::protocol::gain_multiplier(gain_.load());
-    // Whether capture is currently suspended
-    bool capture_suspended = false;
-    // Whether playing from file instead of live capture
-    bool playback_active = false;
-    // Tracks whether PLAYBACK_FINISHED was already posted
-    bool playback_completion_sent = false;
-    // Operation ID of the active playback session
-    uint32_t playback_operation = 0;
     // Run until stop requested or global shutdown
     while (!stop_requested_.load() && running.load()) {
-        // Local copy of the control record for this loop pass.
-        Request request{};
-        // Read/free the shared mailbox slot.
-        bool has_request = take_request(request);
-        // Process request if one was present
-        if (has_request) {
-            // Mark capture suspended
-            if (request.kind == RequestKind::SUSPEND_CAPTURE) {
-                // Set suspended state
-                capture_suspended = true;
-            // Mark capture active
-            } else if (request.kind == RequestKind::RESUME_CAPTURE) {
-                // Clear suspended state
-                capture_suspended = false;
-            // Track playback operation ID
-            } else if (request.kind == RequestKind::START_PLAYBACK) {
-                // Store operation ID
-                playback_operation = request.operation_id;
-                // Reset completion notification flag
-                playback_completion_sent = false;
-            }
-            // Execute state transition
-            apply_request(request, playback_active);
-        }
-
         // Number of valid frames produced in this iteration
         snd_pcm_sframes_t count = 0;
         // Snapshot current gain code
         unsigned gain_code = gain_.load();
-        // Playback path reading from playback_buffer_
-        if (playback_active) {
-            // BUFFER RECEIVE: FileIO produced these WAV samples in playback_buffer_.
-            // Pop samples from playback ring buffer
-            // Wait up to 10 ms for data
-            const auto samples = playback_buffer_.pop(output.data(), output.size(), chrono::milliseconds(10));
-            // Convert sample count to PCM frames
-            count = static_cast<snd_pcm_sframes_t>(samples);
-            // Handle empty pop / timeout
-            if (samples == 0) {
-                // Normal end of stream
-                if (playback_buffer_.stopped() && playback_buffer_.isEmpty()) {
-                    // Post completion only once
-                    if (!playback_completion_sent) {
-                        /* API: snd_pcm_drain
-                         * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
-                         * Wait for queued playback frames to finish. Used at normal playback EOF so the last samples can be heard.
-                         */
-
-                        int output_result = snd_pcm_drain(playback_handle_);
-
-                        if (output_result >= 0) {
-                            /* API: snd_pcm_prepare
-                             * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
-                             * drain() finishes the WAV and leaves the output in SETUP.
-                             * Prepare it again before live audio writes its next block.
-                             * Otherwise snd_pcm_writei returns -EBADFD after normal EOF.
-                             */
-
-                            output_result = snd_pcm_prepare(playback_handle_);
-                        }
-                        // Check both drain and preparation
-                        if (output_result < 0) {
-                            // Record OutputError
-                            // OutputError enum value
-                            error_code_.store(static_cast<unsigned>(Error::OutputError));
-                            // Post PLAYBACK_FINISHED with error
-                            // Playback operation ID
-                            // OutputError code
-                            post_result(WorkerResultCode::PLAYBACK_FINISHED,
-                                        playback_operation,
-                                        static_cast<uint8_t>(Error::OutputError));
-                        // Drain succeeded
-                        } else {
-                            // Post normal PLAYBACK_FINISHED
-                            // Playback operation ID
-                            post_result(WorkerResultCode::PLAYBACK_FINISHED, playback_operation);
-                        }
-                        // Mark completion sent
-                        playback_completion_sent = true;
-                        // Exit playback mode
-                        playback_active = false;
-                    }
-                    // Proceed to next loop iteration
-                    continue;
+        // Accumulate a full period of frames
+        // Stop early if requested
+        while (count < static_cast<snd_pcm_sframes_t>(input.size()) &&
+               !stop_requested_.load()) {
+            // Read into remaining space of input
+            // Request remaining frame count
+            const auto received = readFrames(input.data() + count,
+                static_cast<int>(input.size() - count));
+            // Handle capture error
+            if (received < 0) {
+                // Try recovering capture PCM
+                if (!recover_pcm(capture_handle_, received)) {
+                    // Mark microphone as lost
+                    error_code_.store(static_cast<unsigned>(Error::MicLost));
+                    // Notify fatal audio error
+                    // MicLost error code
+                    post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
+                    // Request thread termination
+                    stop_requested_.store(true);
+                    // Break out of capture read loop
+                    break;
                 }
-                // Fill silence if buffer is not cleanly finished
-                output.fill(0);
-                // Output one full period of silence
-                count = static_cast<snd_pcm_sframes_t>(output.size());
-                // Post completion with ReadError if not yet sent
-                if (!playback_completion_sent) {
-                    // Post PLAYBACK_FINISHED
-                    // Playback operation ID
-                    // Indicate read/buffer error
-                    post_result(WorkerResultCode::PLAYBACK_FINISHED,
-                                playback_operation,
-                                static_cast<uint8_t>(Error::ReadError));
-                    // Mark completion sent
-                    playback_completion_sent = true;
-                    // Exit playback mode
-                    playback_active = false;
-                }
+            // Frames read successfully
+            } else {
+                // Advance frame counter
+                count += received;
             }
-            // Copy playback samples into float buffer
-            for (size_t i = 0; i < static_cast<size_t>(count); ++i) {
-                // Convert int16_t to float
-                filtered[i] = static_cast<float>(output[i]);
-            }
-        // Live capture path when capture is active
-        } else if (!capture_suspended) {
-            // Accumulate a full period of frames
-            // Stop early if requested or suspended
-            while (count < static_cast<snd_pcm_sframes_t>(input.size()) &&
-                   !stop_requested_.load() && !capture_suspended) {
-                // Read into remaining space of input
-                // Request remaining frame count
-                const auto received = readFrames(input.data() + count,
-                    static_cast<int>(input.size() - count));
-                // Handle capture error
-                if (received < 0) {
-                    // Try recovering capture PCM
-                    if (!recover_pcm(capture_handle_, received)) {
-                        // Mark microphone as lost
-                        error_code_.store(static_cast<unsigned>(Error::MicLost));
-                        // Notify fatal audio error
-                        // MicLost error code
-                        post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
-                        // Request thread termination
-                        stop_requested_.store(true);
-                        // Break out of capture read loop
-                        break;
-                    }
-                // Frames read successfully
-                } else {
-                    // Advance frame counter
-                    count += received;
-                }
-            }
-            // Exit main loop if stop requested
-            if (stop_requested_.load()) break;
-            // Skip processing if suspended or no frames
-            if (capture_suspended || count == 0) continue;
-
-            // Local copy of active filter mode
-            unsigned mode;
-            // Synchronized read of shared mode and gain
-            {
-                // Lock configuration_mutex_
-                if (pthread_mutex_lock(&configuration_mutex_) != 0) std::exit(EXIT_FAILURE);
-                // Load filter mode
-                mode = mode_.load();
-                // Load gain code
-                gain_code = gain_.load();
-                pthread_mutex_unlock(&configuration_mutex_);
-            // Unlock configuration_mutex_
-            }
-            // Convert captured PCM samples to float
-            for (size_t i = 0; i < static_cast<size_t>(count); ++i) {
-                // Store float sample
-                floating_input[i] = static_cast<float>(input[i]);
-            }
-            // Apply mode-specific bandpass filter
-            // Pass sample count and mode
-            dsp_.applyBandpass(floating_input.data(), filtered.data(),
-                              static_cast<int>(count), static_cast<FilterMode>(mode));
-        // Capture is suspended and playback is inactive
-        } else {
-            // Pause for 1 ms when no audio block is ready.
-            const timespec pause{0, 1'000'000};
-            nanosleep(&pause, nullptr);
-            // Continue to next loop iteration
-            continue;
         }
+        // Exit main loop if stop requested
+        if (stop_requested_.load()) break;
+        // Skip processing if no frames were captured
+        if (count == 0) continue;
 
+        // Local copy of active filter mode
+        unsigned mode;
+        // Synchronized read of shared mode and gain
+        {
+            // Lock configuration_mutex_
+            if (pthread_mutex_lock(&configuration_mutex_) != 0) std::exit(EXIT_FAILURE);
+            // Load filter mode
+            mode = mode_.load();
+            // Load gain code
+            gain_code = gain_.load();
+            pthread_mutex_unlock(&configuration_mutex_);
+        // Unlock configuration_mutex_
+        }
+        // Convert captured PCM samples to float
+        for (size_t i = 0; i < static_cast<size_t>(count); ++i) {
+            // Store float sample
+            floating_input[i] = static_cast<float>(input[i]);
+        }
+        // Apply mode-specific bandpass filter
+        // Pass sample count and mode
+        dsp_.applyBandpass(floating_input.data(), filtered.data(),
+                          static_cast<int>(count), static_cast<FilterMode>(mode));
         // Ramp gain changes, then call the PCM16 gain/limiter operation.
         apply_output_gain(filtered.data(), output.data(), count, gain_code, applied_gain);
         // Send processed samples to the headphones and report unrecoverable output failure.
         write_output_block(output.data(), count);
+        if (stop_requested_.load()) break;
 
-        if (!playback_active && !capture_suspended && recording_.load()) {
-            // Push processed samples into the recording buffer and report an overrun.
-            store_recording_block(output.data(), count);
-        }
         // Compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
         publish_visualization(output.data(), count);
     }
 
     // Mark audio engine as no longer ready
     ready_.store(false);
-    // Ensure recording flag is false on exit
-    recording_.store(false);
-    // Stop playback buffer production
-    playback_buffer_.stop_producing();
     // Lock capture_mutex_ while closing capture PCM
     {
         // Acquire capture_mutex_
@@ -670,7 +445,7 @@ void AudioEngine::set_audio_thread_policy() {
     const int scheduling_result =
         /* API: pthread_setschedparam
          * Documentation: https://man7.org/linux/man-pages/man7/pthreads.7.html
-         * Request the scheduling policy and sched_priority stored in sched_param. FIFO 80 is AudioDSP and FIFO 50 is FileIO. SCHED_OTHER requires priority 0.
+         * Request the scheduling policy and sched_priority stored in sched_param. FIFO 80 is AudioDSP. SCHED_OTHER requires priority 0.
          */
         // Apply policy and priority
         pthread_setschedparam(pthread_self(), SCHED_FIFO, &priority);
@@ -683,110 +458,12 @@ void AudioEngine::set_audio_thread_policy() {
     }
 }
 
-// MAILBOX RECEIVE: AudioDSP takes one record before processing the next block.
-// Copy a mailbox request locally and free its slot under the mailbox mutex.
-bool AudioEngine::take_request(Request& request) {
-    // Lock the same mutex used by Main's request().
-    if (pthread_mutex_lock(&request_mutex_) != 0) std::exit(EXIT_FAILURE);
-    // Copy the shared slot into the caller's local record.
-    request = request_;
-    // Remember whether that record was a pending request.
-    bool available = has_request_;
-    // Free the shared slot for Main's next request.
-    has_request_ = false;
-    pthread_mutex_unlock(&request_mutex_);
-    // Unlock automatically; only process a true result.
-    return available;
-}
+
 
 // Only AudioDSP executes these ALSA transitions, at an audio-block boundary.
 // Apply a control request inside the audio worker
 // Reference to local playback state flag
-bool AudioEngine::apply_request(Request request, bool& playback_active) {
-    using phono::protocol::Error;
-    // Execute the LOCAL mailbox copy; its mutex is already unlocked.
-    switch (request.kind) {
-        // Handle SUSPEND_CAPTURE.
-        case RequestKind::SUSPEND_CAPTURE: {
-            // Map suspend failure to -EIO
-            const int result = suspendCapture() ? 0 : -EIO;
-            // Check if suspending failed
-            if (result < 0) {
-                // Record MicLost error
-                error_code_.store(static_cast<unsigned>(Error::MicLost));
-                // Post CAPTURE_SUSPENDED result
-                // Operation_id
-                // MicLost error code
-                post_result(WorkerResultCode::CAPTURE_SUSPENDED,
-                            request.operation_id,
-                            static_cast<uint8_t>(Error::MicLost));
-                // Indicate failure
-                return false;
-            }
-            // Clear DSP history and filter state
-            dsp_.reset();
-            // Notify successful capture suspension
-            // Operation_id
-            post_result(WorkerResultCode::CAPTURE_SUSPENDED, request.operation_id);
-            // Indicate success
-            return true;
-        }
-        // Handle RESUME_CAPTURE.
-        case RequestKind::RESUME_CAPTURE: {
-            // Reopen/configure capture; map failure to -EIO
-            const int result = resumeCapture() ? 0 : -EIO;
-            // Check if reopening capture failed
-            if (result < 0) {
-                // Log error prefix
-                cerr << "Cannot reopen capture PCM '"
-                     // Log PCM name and ALSA error
-                     << options_.capture_pcm << "': " << snd_strerror(result)
-                     << '\n';
-                // Record MicLost error
-                error_code_.store(static_cast<unsigned>(Error::MicLost));
-                // Post CAPTURE_RESUMED result
-                // Operation_id
-                // MicLost error code
-                post_result(WorkerResultCode::CAPTURE_RESUMED,
-                            request.operation_id,
-                            static_cast<uint8_t>(Error::MicLost));
-                // Indicate failure
-                return false;
-            }
-            // Reset DSP state after resuming capture
-            dsp_.reset();
-            // Notify successful capture resume
-            // Operation_id
-            post_result(WorkerResultCode::CAPTURE_RESUMED, request.operation_id);
-            // Indicate success
-            return true;
-        }
-        // Handle START_PLAYBACK.
-        case RequestKind::START_PLAYBACK:
-            // Enable playback mode flag
-            playback_active = true;
-            // Reset DSP state before playing audio
-            dsp_.reset();
-            // Notify that playback started
-            // Operation_id
-            post_result(WorkerResultCode::PLAYBACK_STARTED, request.operation_id);
-            // Indicate success
-            return true;
-        // Handle STOP_PLAYBACK.
-        case RequestKind::STOP_PLAYBACK:
-            // Disable playback mode flag
-            playback_active = false;
-            // Reset DSP state when leaving playback
-            dsp_.reset();
-            // Notify that playback stopped
-            // Operation_id
-            post_result(WorkerResultCode::PLAYBACK_STOPPED, request.operation_id);
-            // Indicate success
-            return true;
-    }
-    // Fallback return for unhandled request kinds
-    return false;
-}
+
 
 // Enqueue a worker result/error to Main
 // Error code (0 means no error)
@@ -982,7 +659,8 @@ void AudioEngine::write_output_block(const int16_t* output, snd_pcm_sframes_t co
                 // Notify audio output failure
                 // OutputError code
                 post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::OutputError));
-                // Abort writing current block
+                // Stop the audio worker after an unrecoverable output error.
+                stop_requested_.store(true);
                 break;
             }
         // Frames written successfully
@@ -1038,33 +716,11 @@ void AudioEngine::apply_output_gain(float* filtered, int16_t* output,
     }
 }
 
-// Push processed samples into the recording buffer and report an overrun.
-void AudioEngine::store_recording_block(const int16_t* output, snd_pcm_sframes_t count) {
-    using phono::protocol::Error;
-    // BUFFER SEND: recording_buffer_ is the shared AudioDSP -> FileIO sample path.
-    // push copies samples under the buffer mutex and signals its data condition.
-    // FileIO later pops them; this call does not write the WAV itself.
-    // Check if push failed
-    // Failure while not stopped indicates buffer overrun
-    if (!recording_buffer_.push(output, static_cast<size_t>(count)) && !recording_buffer_.stopped()) {
-        // Stop recording flag
-        recording_.store(false);
-        // Signal consumer that no more samples will arrive
-        recording_buffer_.stop_producing();
-        // Increment overrun counter atomically
-        recording_overruns_.fetch_add(1);
-        // Record RecordOverrun error
-        error_code_.store(static_cast<unsigned>(Error::RecordOverrun));
-        // Notify that recording closed due to overrun
-        // RecordOverrun error code
-        post_result(WorkerResultCode::RECORD_CLOSED, 0, static_cast<uint8_t>(Error::RecordOverrun));
-    }
-}
+
 
 // Compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
 void AudioEngine::publish_visualization(const int16_t* output, snd_pcm_sframes_t count) {
     array<float, kFftBins> magnitudes{};
-    // Headphone output and recording come first. FFT is visualization work.
     // Update FFT window and compute bins
     dsp_.computeFFT(output, magnitudes.data(), static_cast<int>(count));
     // Check if a new FFT frame is ready

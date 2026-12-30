@@ -15,10 +15,4 @@ sh "PhonoStethos_Materials/Test Folder/SystemTests/Controller/run.sh" /tmp/phono
 
 To use another native executable: `sh "PhonoStethos_Materials/Test Folder/SystemTests/Controller/run.sh" /absolute/path/to/phonostethos-server`.
 
-Expected: a final PASS for gain codes, TCP fragments, playback/EOF/live transition and archive commands. Python 3 and the native ALSA/libsndfile/FFTW/libudev libraries are required. It chooses an unused loopback port and uses ALSA `null`, a temporary directory and a regular file in place of the LED device. It stops its own server afterwards.
-
-The test follows real commands through Network -> CommandQueue -> Main -> worker mailboxes -> worker results -> ControlReplyQueue -> Network. It tests supported gain codes, partial commands, invalid gain rejection, archive IDs, playback start/EOF/return to live, a later command after EOF, stale IDs and deletion.
-
-The EOF fixture is an empty valid WAV. That isolates the drain/prepare/control transition because ALSA null does not pace playback in real time. SystemTests/FileIO separately transfers a nonempty WAV exactly. Neither test verifies physical sound or real Pi scheduling.
-
-The canonical controller test is also part of `ctest --test-dir /tmp/phonostethos-tests --output-on-failure`. Tests compiled for ARM cannot run as native laptop programs. This Python launcher is intended for the laptop/full source checkout and is not included in the Pi-only binary package.
+Expected: PASS for gain, mode, TCP fragments and live telemetry. The test uses ALSA null and a temporary regular file for LEDs. It checks all supported commands, invalid gain/mode, split TCP commands and waveform/FFT frames. Physical audio and scheduling require the Pi.

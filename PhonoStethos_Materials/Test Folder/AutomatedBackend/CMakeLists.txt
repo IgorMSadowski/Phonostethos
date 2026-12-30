@@ -52,9 +52,7 @@ if(PHONO_BUILD_SERVER)
     # Build the server for integration testing using the original application sources.
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
-    pkg_check_modules(UDEV REQUIRED IMPORTED_TARGET libudev)
     pkg_check_modules(FFTW3F REQUIRED IMPORTED_TARGET fftw3f)
-    pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
 
     file(GLOB SERVER_SOURCES CONFIGURE_DEPENDS "${APP_DIR}/src/*.cpp")
     add_executable(phonostethos-server ${SERVER_SOURCES})
@@ -62,16 +60,16 @@ if(PHONO_BUILD_SERVER)
     target_compile_definitions(phonostethos-server PRIVATE _GNU_SOURCE)
     target_compile_options(phonostethos-server PRIVATE -Wall -Wextra -Wpedantic)
     target_link_libraries(phonostethos-server PRIVATE Threads::Threads
-        PkgConfig::ALSA PkgConfig::FFTW3F PkgConfig::SNDFILE PkgConfig::UDEV)
+        PkgConfig::ALSA PkgConfig::FFTW3F)
     set_target_properties(phonostethos-server PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/server")
     # Test the DSP, WAV handling and LED interface using the server source files.
     add_executable(runtime-test "runtime_test.cpp"
         "${APP_DIR}/src/DspProcessor.cpp"
-        "${APP_DIR}/src/FileIoManager.cpp" "${APP_DIR}/src/LedDriver.cpp")
+        "${APP_DIR}/src/LedDriver.cpp")
     target_include_directories(runtime-test PRIVATE "${APP_DIR}/include")
     target_link_libraries(runtime-test PRIVATE Threads::Threads
-        PkgConfig::FFTW3F PkgConfig::SNDFILE)
+        PkgConfig::FFTW3F)
     add_test(NAME runtime-test COMMAND runtime-test)
     # Headless end-to-end check using ALSA null and temporary storage/LED files.
     if(NOT CMAKE_CROSSCOMPILING)

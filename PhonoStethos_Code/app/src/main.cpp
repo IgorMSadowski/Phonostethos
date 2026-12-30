@@ -42,15 +42,10 @@ bool parse_options(int argc, char** argv, Options& options, bool& show_help) {
             show_help = true;
             cout << "Usage: phonostethos-server [--bind IPv4] [--port PORT] "
                          "[--capture-pcm NAME] [--playback-pcm NAME] "
-                         "[--storage PATH] [--led-device PATH] "
+                         "[--led-device PATH] "
 
-                         "[--allow-unmounted-storage]\n";
+                         "\n";
             return false;
-        }
-        // Allow the storage directory during standalone testing.
-        if (arg == "--allow-unmounted-storage") {
-            options.require_mounted_storage = false;
-            continue;
         }
         // Check whether the option has a following argument.
         if (i + 1 >= argc) {
@@ -68,9 +63,6 @@ bool parse_options(int argc, char** argv, Options& options, bool& show_help) {
 
         } else if (arg == "--playback-pcm") {
             options.playback_pcm = value;
-
-        } else if (arg == "--storage") {
-            options.storage = value;
 
         } else if (arg == "--led-device") {
             options.led_device = value;

@@ -1,5 +1,5 @@
 # Build each independent hardware diagnostic in its own folder.
-TESTS := ALSA USB LEDs Udev TCP Scheduling
+TESTS := ALSA LEDs TCP Scheduling
 .PHONY: all native clean $(TESTS)
 all: $(TESTS)
 $(TESTS):

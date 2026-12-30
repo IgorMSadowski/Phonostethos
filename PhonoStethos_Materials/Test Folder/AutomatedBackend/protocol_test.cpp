@@ -32,18 +32,6 @@ using namespace std;
 
 // Run this standalone test and return success only if its checks pass.
 int main() {
-    // Initialize parsed id to 0.
-    uint32_t parsed_id = 0;
-    // Test the condition !phono::protocol::parse_decimal_id("4294967295", parsed_id) ||.
-    // Complete this expression or declaration.
-    if (!phono::protocol::parse_decimal_id("4294967295", parsed_id) || parsed_id != UINT32_MAX) return 30;
-    // Test the condition phono::protocol::parse_decimal_id("4294967296", parsed_id) ||.
-    // Complete this expression or declaration.
-    if (phono::protocol::parse_decimal_id("4294967296", parsed_id) ||
-        phono::protocol::parse_decimal_id("999999999999999999999999", parsed_id) ||
-        phono::protocol::parse_decimal_id("-1", parsed_id) ||
-        phono::protocol::parse_decimal_id("", parsed_id)) return 31;
-
     // Allow the names in this namespace without repeating its prefix.
     using namespace phono::protocol;
 
@@ -78,36 +66,10 @@ int main() {
         return 4;
     }
 
-    // Initialize status to make_status_packet(StatusPacket{1, 1, 0, 0}).
-    const auto status = make_status_packet(StatusPacket{1, 1, 0, 0});
-    // Test the condition status != vector<uint8_t>{kStatus, 1, 1, 0, 0}. If true, return 5 to the caller.
-    if (status != vector<uint8_t>{kStatus, 1, 1, 0, 0}) return 5;
-
-    // Initialize files to make_file_list_packet(.
-    const auto files = make_file_list_packet(0, {{12, "HEART_20261101_143022_000001.wav"}});
-    // Test the condition files[0] != kFileList || read_u32_be(files.data() + 1) != files.size() - 5.
-    if (files[0] != kFileList || read_u32_be(files.data() + 1) != files.size() - 5) {
-        // Return 6 to the caller.
-        return 6;
-    }
-    // Declare parsed files for this operation.
-    FileListPacket parsed_files;
-    // Declare file decoder for this operation.
-    FrameDecoder file_decoder;
-    // Test the condition !file_decoder.append(files.data(), files.size()). If true, return 7 to the caller.
-    if (!file_decoder.append(files.data(), files.size())) return 7;
-    // Declare file frame for this operation.
-    Frame file_frame;
-    // Test the condition !file_decoder.next(file_frame) || file_frame.type != kFileList ||.
-    if (!file_decoder.next(file_frame) || file_frame.type != kFileList ||
-        !parse_file_list(file_frame.payload, parsed_files) ||
-        parsed_files.next_cursor != 0 || parsed_files.entries.size() != 1 ||
-        parsed_files.entries[0].id != 12 ||
-        parsed_files.entries[0].basename !=
-            "HEART_20261101_143022_000001.wav") {
-        // Return 8 to the caller.
-        return 8;
-    }
+    // Initialize status to make_status_packet(StatusPacket{0}).
+    const auto status = make_status_packet(StatusPacket{0});
+    // Test the condition status != vector<uint8_t>{kStatus, 0, 0, 0, 0}. If true, return 5 to the caller.
+    if (status != vector<uint8_t>{kStatus, 0, 0, 0, 0}) return 5;
 
     // Complete this expression or declaration.
     array<float, kWaveformSamples> waveform{};
@@ -134,20 +96,12 @@ int main() {
 
     // Declare state for this operation.
     State state;
-    // Set state.transport to Transport::Recording.
-    state.transport = Transport::Recording;
+    // Set state.transport to Transport::Live.
+    state.transport = Transport::Live;
     // Set state.filter to 1.
     state.filter = 1;
     // Set state.gain to 3.
     state.gain = 3;
-    // Set state.storage flags to StoragePresent | StorageMounted | StorageWritable |.
-    state.storage_flags = StoragePresent | StorageMounted | StorageWritable |
-                          // Complete this expression or declaration.
-                          StorageSpaceOk;
-    // Set state.active session to 0x12345678.
-    state.active_session = 0x12345678;
-    // Set state.recording overruns to 9.
-    state.recording_overruns = 9;
     // Initialize state packet to make_state_packet(state).
     const auto state_packet = make_state_packet(state);
     // Test the condition state_packet.size() != 25 || state_packet[0] != kState ||.
@@ -175,9 +129,8 @@ int main() {
     // Test the condition !state_decoder.next(state_frame) || state_frame.type != kState ||.
     if (!state_decoder.next(state_frame) || state_frame.type != kState ||
         !decode_state(state_frame.payload, state) ||
-        state.transport != Transport::Recording || state.filter != 1 ||
-        state.gain != 3 || state.active_session != 0x12345678 ||
-        state.recording_overruns != 9) {
+        state.transport != Transport::Live || state.filter != 1 ||
+        state.gain != 3) {
         // Return 12 to the caller.
         return 12;
     }
@@ -199,7 +152,7 @@ int main() {
 
     // Initialize result packet to make_command_result_packet(.
     const auto result_packet = make_command_result_packet(
-        {CommandType::START_REC, Result::AcceptedPending, 0});
+        {CommandType::SET_MODE, Result::Completed, 0});
     // Test the condition result_packet.size() != 13 || result_packet[0] != kCommandResult ||.
     // Call read_u32_be with the arguments shown here.
     if (result_packet.size() != 13 || result_packet[0] != kCommandResult ||
@@ -221,8 +174,8 @@ int main() {
     CommandResult result;
     // Test the condition !decode_command_result(result_frame.payload, result) ||.
     if (!decode_command_result(result_frame.payload, result) ||
-        result.command != CommandType::START_REC ||
-        result.result != Result::AcceptedPending) {
+        result.command != CommandType::SET_MODE ||
+        result.result != Result::Completed) {
         // Return 15 to the caller.
         return 15;
     }

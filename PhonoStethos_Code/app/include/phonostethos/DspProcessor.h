@@ -25,7 +25,6 @@
 
 // Implements the floating-point high-pass/low-pass biquad cascade.
 #include "phonostethos/BandPassFilter.h"
-// Defines shared audio constants, runtime options, telemetry and archive identities.
 #include "phonostethos/RuntimeTypes.h"
 
 // Single-precision FFTW plans, complex output arrays and FFT execution APIs.

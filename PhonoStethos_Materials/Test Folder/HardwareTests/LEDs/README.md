@@ -25,11 +25,10 @@ It displays each expected state for one second:
 | 0x01 | Heart only, GPIO17 |
 | 0x02 | Lung only, GPIO27 |
 | 0x04 | General only, GPIO24 |
-| 0x08 | Recording only, GPIO22 |
-| 0x0F | All four |
+| 0x07 | All three |
 | 0x00 | All off |
 
-Compare the LEDs with each printed line. The test takes about six seconds and finishes with all LEDs off. If interrupted before completion, run it again to restore the final all-off state.
+Compare the LEDs with each printed line. The test takes about five seconds and finishes with all LEDs off. If interrupted before completion, run it again to restore the final all-off state.
 
 The program uses open/write/close and sends one binary byte per mask, as the real LedDriver does. It checks that writes are accepted. It cannot automatically detect an open LED wire, reversed LED or transistor failure because this circuit has no electrical feedback.
 
