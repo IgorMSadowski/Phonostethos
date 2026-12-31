@@ -13,7 +13,7 @@
  * - receiveCommand(): collect and decode a complete five-byte command.
  * - queue_control(): queue serialized replies for the Network thread.
  * - start(), stop(), run(): manage the Network worker and client connections.
- * - threadEntry(), set_network_thread_policy(): enter the worker and set CPU 3 / SCHED_OTHER.
+ * - threadEntry(), set_network_thread_policy(): enter the worker and set CPU 2 / SCHED_OTHER.
  * - post_network_event(): notify Main of connection changes or errors.
  * - serve_client(), send_next_frame(): alternate outgoing frames and incoming commands.
  * - send_all(): send a complete frame while tracking partial writes.
@@ -106,7 +106,7 @@ private:
     // Alternate one outgoing frame with command reception for one connected GUI.
     // ==================== PRIVATE HELPERS ====================
     void serve_client(int socket_fd);
-    // Request CPU 3 affinity and SCHED_OTHER priority 0 with nice 0.
+    // Request CPU 2 affinity and SCHED_OTHER priority 0 with nice 0.
     void set_network_thread_policy();
     // Retry partial TCP sends using an offset and a cumulative deadline.
     bool send_all(int socket_fd, const vector<uint8_t>& frame);

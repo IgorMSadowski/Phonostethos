@@ -631,6 +631,13 @@ bool AudioEngine::recover_pcm(snd_pcm_t* pcm, snd_pcm_sframes_t error) {
             // Recovery failed
             return false;
         }
+        // Log only when an XRUN actually occurred, so audible clicks can be checked.
+        if (error == -EPIPE) {
+            if (snd_pcm_stream(pcm) == SND_PCM_STREAM_CAPTURE)
+                cerr << "ALSA XRUN: microphone overrun\n";
+            else
+                cerr << "ALSA XRUN: headphone underrun\n";
+        }
         // Recovery succeeded
         return true;
     }

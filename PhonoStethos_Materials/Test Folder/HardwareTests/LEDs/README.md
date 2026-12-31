@@ -24,7 +24,7 @@ It displays each expected state for one second:
 |---|---|
 | 0x01 | Heart only, GPIO17 |
 | 0x02 | Lung only, GPIO27 |
-| 0x04 | General only, GPIO24 |
+| 0x04 | General only, GPIO22 |
 | 0x07 | All three |
 | 0x00 | All off |
 

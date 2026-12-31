@@ -258,11 +258,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // Call _connectionEnded with the arguments shown here.
       // Handle the TCP stream closing.
       // Stop the subscription if the stream reports an error.
-      _subscription = socket.listen(
-        _receive,
-        onError: (Object error, StackTrace stack) =>
-            _connectionEnded('TCP connection failed: $error'),
-        onDone: () => _connectionEnded('Disconnected from the Raspberry Pi'),
+      // Stream.timeout() also detects an unplugged cable when TCP does not report EOF.
+      // Each received chunk resets the five-second timeout. A silent live stream
+      // is treated as a lost connection and retried using the existing reconnect timer.
+      _subscription = socket.timeout(const Duration(seconds: 5)).listen(
+        (bytes) {
+          // Ignore callbacks from an older socket after reconnecting.
+          if (_socket == socket) _receive(bytes);
+        },
+        onError: (Object error, StackTrace stack) {
+          if (_socket != socket) return;
+          if (error is TimeoutException) {
+            _connectionEnded('No data received from the Raspberry Pi');
+          } else {
+            _connectionEnded('TCP connection failed: $error');
+          }
+        },
+        onDone: () {
+          if (_socket == socket) _connectionEnded('Disconnected from the Raspberry Pi');
+        },
         cancelOnError: true,
       );
     // Handle the stated exception instead of continuing with an invalid result.
@@ -470,14 +484,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // Call socket.add with the arguments shown here.
       socket.add(encodeCommand(command, value));
       // Wait for local socket submission so asynchronous send errors reach this try/catch.
-      await socket.flush();
-    // Handle the stated exception instead of continuing with an invalid result.
+      await socket.flush().timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      // The old send may finish after a new socket has already connected.
+      if (_socket == socket) _connectionEnded('Command transmission timed out');
     } on SocketException catch (error) {
-      _connectionEnded('Failed to send command: ${error.message}');
-    // A socket closed between checking it and submitting bytes.
+      if (_socket == socket) _connectionEnded('Failed to send command: ${error.message}');
     } on StateError catch (error) {
-      // Clear the pending request and use the ordinary reconnect path.
-      _connectionEnded('Cannot submit command: $error');
+      if (_socket == socket) _connectionEnded('Cannot submit command: $error');
     }
   }
 
@@ -486,8 +500,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!_connected && _reconnectTimer != null) return;
     // Set connected to false.
     _connected = false;
-    // Set pending Command to null.
+    // Discard pending commands and stale graph data from the lost connection.
     _pendingCommand = null;
+    _gainPreview = null;
+    _waveform = const [FlSpot(0, 0)];
+    _spectrum = const [FlSpot(0, -120)];
+    _spectrumPower = [];
+    _spectrumPeaks = [];
     _socket?.destroy();
     // Set socket to null.
     _socket = null;

@@ -67,7 +67,7 @@ static struct cdev led_cdev;
 // Device class created with class_create() and used by device_create().
 static struct class *led_class;
 // GPIOs in mask-bit order: Heart, Lung, General.
-static const unsigned int led_pins[3] = {17, 27, 24};
+static const unsigned int led_pins[3] = {17, 27, 22};
 // Declare and initialize the kernel mutex protecting complete LED-mask updates.
 static DEFINE_MUTEX(led_lock);
 

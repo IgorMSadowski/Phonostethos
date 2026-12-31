@@ -13,7 +13,7 @@
  * - receiveCommand(): collect and decode a complete five-byte command.
  * - queue_control(): queue serialized replies for the Network thread.
  * - start(), stop(), run(): manage the Network worker and client connections.
- * - threadEntry(), set_network_thread_policy(): enter the worker and set CPU 3 / SCHED_OTHER.
+ * - threadEntry(), set_network_thread_policy(): enter the worker and set CPU 2 / SCHED_OTHER.
  * - post_network_event(): notify Main of connection changes or errors.
  * - serve_client(), send_next_frame(): alternate outgoing frames and incoming commands.
  * - send_all(): send a complete frame while tracking partial writes.
@@ -266,7 +266,7 @@ bool NetworkManager::connected() const { return connected_.load(); }
 // This pthread is the sole owner of server_fd_ and client_fd_.
 // Run the worker thread.
 void NetworkManager::run() {
-    // Request CPU 3 affinity and SCHED_OTHER priority 0 with nice 0.
+    // Request CPU 2 affinity and SCHED_OTHER priority 0 with nice 0.
     set_network_thread_policy();
     // Check whether the TCP listener could be started.
     if (!startListening()) {
@@ -349,7 +349,7 @@ void* NetworkManager::threadEntry(void* context) {
     return nullptr;
 }
 
-// Request CPU 3 affinity and SCHED_OTHER priority 0 with nice 0.
+// Request CPU 2 affinity and SCHED_OTHER priority 0 with nice 0.
 void NetworkManager::set_network_thread_policy() {
     // Main and Network are peers: SCHED_OTHER priority 0, nice 0.
     sched_param normal_priority{};
@@ -376,7 +376,7 @@ void NetworkManager::set_network_thread_policy() {
 
     CPU_ZERO(&cpus);
 
-    CPU_SET(3, &cpus);
+    CPU_SET(2, &cpus);
     const int result =
         /* API: pthread_setaffinity_np
          * Documentation: https://man7.org/linux/man-pages/man3/pthread_setaffinity_np.3.html
