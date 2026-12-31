@@ -101,8 +101,7 @@ bool AudioEngine::initAlsa() {
     int err = snd_pcm_open(&capture_handle_, options_.capture_pcm.c_str(), SND_PCM_STREAM_CAPTURE, 0);
     // Check if opening capture PCM failed
     if (err < 0) {
-        cerr << "Cannot open capture PCM '" << options_.capture_pcm
-                  << "': " << snd_strerror(err) << '\n';
+        cerr << "Cannot open capture PCM '" << options_.capture_pcm << "': " << snd_strerror(err) << '\n';
         // Record MicLost error
         error_code_.store(static_cast<unsigned>(Error::MicLost));
         // Report audio initialization failure to Main.
@@ -586,10 +585,9 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
         return err;
     }
     // Apply start threshold only to playback streams
-    // Delay playback start until 1 period is buffered
-    // Pass period size
+    // Start playback after two periods are buffered to reduce underruns.
     if (snd_pcm_stream(pcm) == SND_PCM_STREAM_PLAYBACK &&
-        (err = snd_pcm_sw_params_set_start_threshold(pcm, software, period)) < 0) {
+        (err = snd_pcm_sw_params_set_start_threshold(pcm, software, period * 2)) < 0) {
         // Return an error.
         return err;
     }
