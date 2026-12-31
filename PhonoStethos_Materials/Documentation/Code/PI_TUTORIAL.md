@@ -103,6 +103,6 @@ For a repeatable Buildroot image, create your own staging directories and run fr
 make install TARGET_DIR="$PWD/pi-rootfs-stage"
 ```
 
-The root staging directory contains the server and matching module. The project rootfs overlay supplies ALSA configuration, S60clock and S90phonostethos. Buildroot copies its configured overlay automatically when generating the image. Linux creates the LED device automatically and the application handles USB storage through libudev. Configure the Ethernet address before S90 starts, and edit the service command if the Pi needs custom ALSA device names.
+The root staging directory contains the server and matching module. The project rootfs overlay supplies ALSA configuration, S11gadget and S90phonostethos. Buildroot copies its configured overlay automatically when generating the image. Linux creates the LED device automatically. Configure the Ethernet address before S90 starts, and edit the service command if the Pi needs custom ALSA device names.
 
 Once the image is booted, use `/etc/init.d/S90phonostethos start` and `stop` on the Pi. The script starts the server in the background and saves its PID. Use the foreground procedure whenever startup output is needed.

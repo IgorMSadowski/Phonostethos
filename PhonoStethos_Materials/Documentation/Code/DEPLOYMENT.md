@@ -31,7 +31,7 @@ This educational driver accesses hardware registers directly rather than using t
 
 ## Device permissions and service startup
 
-The kernel devtmpfs creates the LED character device with root ownership and mode 0600. The root service can access it directly. The project Buildroot rootfs overlay contains S60clock, S90phonostethos and the PhonoStethos ALSA configuration. Buildroot copies them automatically when generating the image.
+The kernel devtmpfs creates the LED character device with root ownership and mode 0600. The root service can access it directly. The project Buildroot rootfs overlay contains S11gadget, S90phonostethos and the PhonoStethos ALSA configuration. Buildroot copies them automatically when generating the image.
 
 The supplied init script retains its existing root execution model: mounting storage and requesting FIFO priorities need appropriate privileges. It does not silently change to an unprivileged service account. If the LED module cannot load, the service logs the problem and starts the audio application without LED indicators.
 

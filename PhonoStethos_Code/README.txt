@@ -8,7 +8,7 @@ Source layout
 - kernel-driver/: custom LED character driver.
 - gui/phonostethos_gui/: Flutter client for the laptop.
 - buildroot/: project-specific Buildroot 2026.08 configuration and board overlay.
-- host-tools/: laptop clock-server service and GUI launcher.
+- Tests/: standalone hardware and software tests.
 
 Raspberry Pi build
 
@@ -29,4 +29,3 @@ cd gui/phonostethos_gui
 flutter pub get
 flutter run -d linux
 
-For the existing local time-server setup and the GUI launcher, see host-tools/README.txt.
