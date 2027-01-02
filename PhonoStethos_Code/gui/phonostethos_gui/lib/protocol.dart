@@ -1,367 +1,111 @@
 /*
- * protocol.dart - implements the Dart side of the binary TCP protocol.
- *
- * CONNECTIONS: main.dart feeds socket chunks to FrameDecoder and uses encodeCommand before Socket.add. This file mirrors app/include/phonostethos/protocol.h; it does not open sockets or perform DSP filtering.
- *
- * FUNCTIONS:
- * - _readUint32(): read Uint32.
- * - Command(): Command.
- * - ServerMessage(): Server Message.
- * - clear(): discard waiting channel data and reset its state under its owner's rules.
- * - add(): retain incomplete TCP bytes and return only complete decoded messages.
- * - _fail(): mark the frame decoder failed and reject the malformed stream.
- * - _decodeStatus(): validate and decode the fixed-size capability frame.
- * - _decodeState(): validate and decode the versioned transport/configuration state frame.
- * - _decodeCommandResult(): validate and decode the server's command acknowledgement.
- * - _decodeData(): decode finite big-endian waveform samples and nonnegative FFT magnitudes.
- * - encodeCommand(): encode a command ID and unsigned big-endian argument into exactly five bytes.
- * - spectrumDbfs(): convert linear peak amplitude to dBFS with a -120 dBFS display floor.
+ * protocol.dart - binary TCP messages shared with protocol.h on the Pi.
+ * main.dart sends commands and passes received socket bytes to FrameDecoder.
  */
-
-// API DOCUMENTATION FOR THIS FILE:
-// Dart ByteData: explicit-width integers/floats and byte order:
-// https://api.dart.dev/dart-typed_data/ByteData-class.html
-// Dart UTF-8 encoding/decoding:
-// https://api.dart.dev/dart-convert/Utf8Codec-class.html
-// Dart math: sqrt/log and numeric calculations:
-// https://api.dart.dev/dart-math/dart-math-library.html
-// These links document external library/OS APIs; project class methods are
-// implemented in the corresponding project headers and source files.
-
-
-// Import square-root/logarithm functions used to display spectrum amplitudes.
 import 'dart:math' as math;
-// Import byte arrays and explicit big-endian integer/float access.
+// ByteData reads and writes integers and floats in network byte order.
+// https://api.dart.dev/dart-typed_data/ByteData-class.html
 import 'dart:typed_data';
 
-// Initialize data Type to 0x01.
-const int dataType = 0x01;
-// Initialize status Type to 0x02.
-const int statusType = 0x02;
-// Initialize file List Type to 0x03.
-// Initialize state Type to 0x04.
-const int stateType = 0x04;
-// Initialize command Result Type to 0x05.
-const int commandResultType = 0x05;
-// Initialize max Payload Bytes to 16384.
-const int maxPayloadBytes = 16384;
-// Initialize max File List Payload Bytes to 8192.
-// Initialize waveform Length to 1024.
+const int dataType = 1;
+const int stateType = 2;
+const int commandResultType = 3;
 const int waveformLength = 1024;
-// Initialize spectrum Length to 512.
 const int spectrumLength = 512;
-
-// The TCP gain field is an integer; its existing codes 1..20 mean 1x..20x.
-// Fractional values cannot be put directly in that field, so unused codes
-// 101..103 identify 0.5x, 0.75x and 0.8x without changing the packet layout.
-// These match protocol.h on the Pi. Its gain_multiplier() converts the code
-// before processing audio. _gainLabel() in main.dart shows the actual volume.
-// 0.5x.
 const int gainHalf = 101;
-// 0.75x.
 const int gainThreeQuarters = 102;
-// 0.8x.
 const int gainFourFifths = 103;
 
-int _readUint32(List<int> bytes, int offset) =>
-    ((bytes[offset] & 0xff) << 24) |
-    ((bytes[offset + 1] & 0xff) << 16) |
-    ((bytes[offset + 2] & 0xff) << 8) |
-    (bytes[offset + 3] & 0xff);
-
-// Give the following named choices distinct typed values.
+// Commands sent to the server.
 enum Command {
-  // Call setMode with the arguments shown here.
   setMode(1),
-  // Call setGain with the arguments shown here.
   setGain(2);
   const Command(this.value);
-  // Declare value for this operation.
   final int value;
 }
-
-// Give the following named choices distinct typed values.
-enum Transport { live, error }
-
-// Give the following named choices distinct typed values.
-enum CommandOutcome { completed, acceptedPending, rejected, failed }
 
 abstract class ServerMessage {
   const ServerMessage();
 }
 
-// Declare StatusMessage and its related operations/state.
-class StatusMessage extends ServerMessage {
-  const StatusMessage({
-    required this.errorCode,
-  });
-
-  // Declare error Code for this operation.
-  final int errorCode;
-}
-
-// Declare StateMessage and its related operations/state.
 class StateMessage extends ServerMessage {
-  const StateMessage({
-    required this.transport,
-    required this.filter,
-    required this.gain,
-    required this.errorCode,
-    required this.droppedTelemetry,
-  });
-
-  // Declare transport for this operation.
-  final Transport transport;
-  // Declare filter for this operation.
+  const StateMessage({required this.audioReady, required this.filter, required this.gain, required this.errorCode});
+  // True when the server reports that audio is available.
+  final bool audioReady;
   final int filter;
-  // Declare gain for this operation.
   final int gain;
-  // Declare error Code for this operation.
   final int errorCode;
-  // Declare dropped Telemetry for this operation.
-  final int droppedTelemetry;
 }
 
-// Declare CommandResultMessage and its related operations/state.
 class CommandResultMessage extends ServerMessage {
-  const CommandResultMessage({ required this.command, required this.outcome, required this.detail, });
-
-  // Declare command for this operation.
+  const CommandResultMessage({required this.command, required this.errorCode});
   final Command command;
-  // Declare outcome for this operation.
-  final CommandOutcome outcome;
-  // Declare detail for this operation.
-  final int detail;
+  // Zero means success.
+  final int errorCode;
 }
 
-// Declare DataMessage and its related operations/state.
 class DataMessage extends ServerMessage {
   const DataMessage({required this.waveform, required this.spectrum});
-
-  // Declare waveform for this operation.
   final List<double> waveform;
-  // Declare spectrum for this operation.
   final List<double> spectrum;
 }
 
-// TCP may split a frame or put several frames in one chunk.
-// Keep bytes until the complete header and payload can be decoded.
-// Declare FrameDecoder and its related operations/state.
+// TCP can split or combine packets. Retain incomplete bytes until a full packet arrives.
 class FrameDecoder {
-  // Initialize buffer to <int>[].
-  final List<int> _buffer = <int>[];
-  // Initialize failed to false.
+  final List<int> _buffer = [];
   bool _failed = false;
 
-  // Discard waiting channel data and reset its state under its owner's rules.
   void clear() {
-    // Discard the previous contents/state of this object.
     _buffer.clear();
-    // Set failed to false.
     _failed = false;
   }
 
-  // Returns only complete messages. Unfinished bytes stay in _buffer.
-  // Retain incomplete TCP bytes and return only complete decoded messages.
   List<ServerMessage> add(List<int> bytes) {
-    // Test the condition _failed.
-    if (_failed) {
-      // Reject the invalid input by reporting this exception.
-      throw const FormatException('Protocol decoder is already in a failed state');
-    }
-    // Test the condition _buffer.length + bytes.length > 1024 * 1024.
-    if (_buffer.length + bytes.length > 1024 * 1024) {
-      // Set failed to true.
-      _failed = true;
-      // Reject the invalid input by reporting this exception.
-      throw const FormatException('Receive buffer exceeds its safety limit');
-    }
-    // Call _buffer.addAll with the arguments shown here.
+    if (_failed) throw const FormatException('Protocol decoder failed');
+    if (_buffer.length + bytes.length > 1024 * 1024) _fail('Receive buffer exceeds its safety limit');
     _buffer.addAll(bytes);
-    // Initialize messages to <ServerMessage>[].
     final messages = <ServerMessage>[];
-    // Repeat this block while its condition remains true; recheck shared state on each pass.
-    while (_buffer.isNotEmpty) {
-      // Initialize type to _buffer.first.
-      final type = _buffer.first;
-      // Test the condition type == statusType.
-      if (type == statusType) {
-        // Test the condition _buffer.length < 5. If true, leave the current loop or switch branch.
-        if (_buffer.length < 5) break;
-        // Initialize payload to _buffer.sublist(1, 5).
-        final payload = _buffer.sublist(1, 5);
-        // Call _buffer.removeRange with the arguments shown here.
-        _buffer.removeRange(0, 5);
-        // Call messages.add with the arguments shown here.
-        messages.add(_decodeStatus(payload));
-        // Skip the rest of this pass and check the next loop iteration.
-        continue;
-      }
-      // Test the condition type < dataType || type > commandResultType.
-      if (type < dataType || type > commandResultType) {
-        // Mark the frame decoder failed and reject the malformed stream.
-        _fail('Unknown server frame type: $type');
-      }
-      // Test the condition _buffer.length < 5. If true, leave the current loop or switch branch.
-      if (_buffer.length < 5) break;
-      // Initialize length to _readUint32(_buffer, 1).
-      final length = _readUint32(_buffer, 1);
-      // Test the condition length > maxPayloadBytes.
-      if (length > maxPayloadBytes) {
-        // Mark the frame decoder failed and reject the malformed stream.
-        _fail('Frame payload exceeds the protocol maximum');
-      }
-      // Initialize expected to -1.
-      int expected = -1;
-      // Choose one branch from the supplied command/state value.
+
+    // Every server packet starts with type and length (five bytes).
+    while (_buffer.length >= 5) {
+      final type = _buffer[0];
+      final header = ByteData.sublistView(Uint8List.fromList(_buffer.sublist(0, 5)));
+      final length = header.getUint32(1, Endian.big);
+      int expected;
       switch (type) {
-        // Handle the dataType choice in this switch.
-        case dataType:
-          // Set expected to (waveformLength + spectrumLength) * 4.
-          expected = (waveformLength + spectrumLength) * 4;
-          // Leave the current loop or switch branch.
-          break;
-        // Handle the stateType choice in this switch.
-        case stateType:
-          // Set expected to 20.
-          expected = 20;
-          // Leave the current loop or switch branch.
-          break;
-        // Handle the commandResultType choice in this switch.
-        case commandResultType:
-          // Set expected to 8.
-          expected = 8;
-          // Leave the current loop or switch branch.
-          break;
+        case dataType: expected = (waveformLength + spectrumLength) * 4; break;
+        case stateType: expected = 4; break;
+        case commandResultType: expected = 2; break;
+        default: _fail('Unknown server message type');
       }
-      // Initialize wrong Length to length != expected.
-      final wrongLength = length != expected;
-      // Test the condition expected < 0 || wrongLength.
-      if (expected < 0 || wrongLength) {
-        // Mark the frame decoder failed and reject the malformed stream.
-        _fail('Invalid payload length for frame type $type');
-      }
-      // Initialize frame Length to 5 + length.
-      final frameLength = 5 + length;
-      // Test the condition _buffer.length < frameLength. If true, leave the current loop or switch branch.
-      if (_buffer.length < frameLength) break;
-      // Initialize payload to Uint8List.fromList(_buffer.sublist(5, frameLength)).
-      final payload = Uint8List.fromList(_buffer.sublist(5, frameLength));
-      // Call _buffer.removeRange with the arguments shown here.
-      _buffer.removeRange(0, frameLength);
-      // Choose one branch from the supplied command/state value.
+      if (length != expected) _fail('Invalid payload length');
+      if (_buffer.length < 5 + length) break;
+      final payload = Uint8List.fromList(_buffer.sublist(5, 5 + length));
+      _buffer.removeRange(0, 5 + length);
       switch (type) {
-        // Handle the dataType choice in this switch.
-        case dataType:
-          // Call messages.add with the arguments shown here.
-          messages.add(_decodeData(payload));
-          // Leave the current loop or switch branch.
-          break;
-        // Handle the stateType choice in this switch.
-        case stateType:
-          // Call messages.add with the arguments shown here.
-          messages.add(_decodeState(payload));
-          // Leave the current loop or switch branch.
-          break;
-        // Handle the commandResultType choice in this switch.
-        case commandResultType:
-          // Call messages.add with the arguments shown here.
-          messages.add(_decodeCommandResult(payload));
-          // Leave the current loop or switch branch.
-          break;
-        // Handle values not matched by an earlier case.
-        default:
-          // Mark the frame decoder failed and reject the malformed stream.
-          _fail('Unsupported server frame');
+        case dataType: messages.add(_decodeData(payload)); break;
+        case stateType: messages.add(_decodeState(payload)); break;
+        case commandResultType: messages.add(_decodeCommandResult(payload)); break;
       }
     }
-    // Return messages to the caller.
     return messages;
   }
 
-  // Mark the frame decoder failed and reject the malformed stream.
   Never _fail(String message) {
-    // Set failed to true.
     _failed = true;
-    // Reject the invalid input by reporting this exception.
     throw FormatException(message);
   }
 
-  // Validate and decode the fixed-size capability frame.
-  StatusMessage _decodeStatus(List<int> bytes) {
-    // Test the condition bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] > 19.
-    if (bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 0 || bytes[3] > 19) {
-      // Mark the frame decoder failed and reject the malformed stream.
-      _fail('Invalid Status payload');
-    }
-    // Return StatusMessage( to the caller.
-    // Set the error Code property of this widget/record.
-    return StatusMessage(
-      errorCode: bytes[3],
-    );
-  }
-
-  // Validate and decode the versioned transport/configuration state frame.
   StateMessage _decodeState(Uint8List bytes) {
-    // Initialize data to ByteData.sublistView(bytes).
-    final data = ByteData.sublistView(bytes);
-    // Initialize integer Gain to bytes[3] >= 1 && bytes[3] <= 20.
-    bool integerGain = bytes[3] >= 1 && bytes[3] <= 20;
-    // Initialize fractional Gain to bytes[3] == gainHalf ||.
-    bool fractionalGain = bytes[3] == gainHalf ||
-        bytes[3] == gainThreeQuarters ||
-        bytes[3] == gainFourFifths;
-    // Initialize valid Gain to integerGain || fractionalGain.
-    bool validGain = integerGain || fractionalGain;
-    // Test the condition bytes[0] != 1 ||.
-    // Call data.getUint16 with the arguments shown here.
-    if (bytes[0] != 1 ||
-        (bytes[1] != 0 && bytes[1] != 5) ||
-        bytes[2] > 2 ||
-        !validGain ||
-        bytes[4] != 0 ||
-        bytes[5] > 19 ||
-        data.getUint16(6, Endian.big) != 0) {
-      // Mark the frame decoder failed and reject the malformed stream.
-      _fail('Invalid State payload');
-    }
-    // Return StateMessage( to the caller.
-    // Set the transport property of this widget/record.
-    // Set the filter property of this widget/record.
-    // Set the gain property of this widget/record.
-    // Set the error Code property of this widget/record.
-    // Set the dropped Telemetry property of this widget/record.
-    return StateMessage(
-      transport: bytes[1] == 0 ? Transport.live : Transport.error,
-      filter: bytes[2],
-      gain: bytes[3],
-      errorCode: bytes[5],
-      droppedTelemetry: data.getUint32(12, Endian.big),
-    );
+    final gain = bytes[2];
+    final validGain = (gain >= 1 && gain <= 20) || gain == gainHalf || gain == gainThreeQuarters || gain == gainFourFifths;
+    if (bytes[0] > 1 || bytes[1] > 2 || !validGain || bytes[3] > 7) _fail('Invalid State payload');
+    return StateMessage(audioReady: bytes[0] == 1, filter: bytes[1], gain: gain, errorCode: bytes[3]);
   }
 
-  // Validate and decode the server's command acknowledgement.
   CommandResultMessage _decodeCommandResult(Uint8List bytes) {
-    // Initialize data to ByteData.sublistView(bytes).
-    final data = ByteData.sublistView(bytes);
-    // Test the condition bytes[0] < 1 ||.
-    // Call data.getUint16 with the arguments shown here.
-    if (bytes[0] < 1 ||
-        bytes[0] > Command.values.length ||
-        bytes[1] >= CommandOutcome.values.length ||
-        data.getUint16(2, Endian.big) != 0) {
-      // Mark the frame decoder failed and reject the malformed stream.
-      _fail('Invalid CommandResult payload');
-    }
-    // Return CommandResultMessage( to the caller.
-    // Set the command property of this widget/record.
-    // Set the outcome property of this widget/record.
-    // Set the detail property of this widget/record.
-    return CommandResultMessage(
-      command: Command.values[bytes[0] - 1],
-      outcome: CommandOutcome.values[bytes[1]],
-      detail: data.getUint32(4, Endian.big),
-    );
+    if (bytes[0] < 1 || bytes[0] > Command.values.length || bytes[1] > 7) _fail('Invalid CommandResult payload');
+    return CommandResultMessage(command: Command.values[bytes[0] - 1], errorCode: bytes[1]);
   }
 
   // Decode finite big-endian waveform samples and nonnegative FFT magnitudes.

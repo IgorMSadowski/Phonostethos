@@ -1,6 +1,6 @@
 /*
  *
- * CONNECTIONS: protocol.dart owns byte encoding/decoding. main.dart owns widget state and socket callbacks. The Pi remains the server and the authority for transport/mode/gain state. A submitted command stays pending until a final CommandResult arrives.
+ * CONNECTIONS: protocol.dart owns byte encoding/decoding. main.dart owns widget state and socket callbacks. The Pi remains the server and the authority for audio readiness/mode/gain state. A submitted command stays pending until a final CommandResult arrives.
  *
  * FUNCTIONS:
  * - main(): start the program and hand execution to the application controller or GUI framework.
@@ -184,8 +184,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return '$code×';
   }
 
-  // Initialize transport to Transport.live.
-  Transport _transport = Transport.live;
+  // Audio is unavailable until the server confirms readiness.
+  bool _audioReady = false;
   // Initialize waveform to const [FlSpot(0, 0)].
   List<FlSpot> _waveform = const [FlSpot(0, 0)];
   // Smoothed linear POWER values; convert their square roots to dBFS for plotting.
@@ -313,37 +313,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!mounted) return;
     // Call setState with the arguments shown here.
     setState(() {
-      // Test the condition message is StatusMessage.
-      if (message is StatusMessage) {
-        // Test the condition message.errorCode != 0.
-        if (message.errorCode != 0) {
-          // Set error Text to 'Server error ${message.errorCode}'.
-          _errorText = 'Server error ${message.errorCode}';
-        }
-
-        // Leave this function; any local scoped locks are released.
-        return;
-      }
       // Test the condition message is StateMessage.
       if (message is StateMessage) {
-        // Test the condition _transport != message.transport ||.
-        if (_transport != message.transport || _mode != message.filter || _gain != message.gain) {
+        // Test the condition _audioReady != message.audioReady ||.
+        if (_audioReady != message.audioReady || _mode != message.filter || _gain != message.gain) {
           // Set spectrum Power to [].
           _spectrumPower = [];
           // Set spectrum Peaks to [].
           _spectrumPeaks = [];
         }
-        // Set transport to message.transport.
-        _transport = message.transport;
+        // Update the audio readiness reported by the server.
+        _audioReady = message.audioReady;
         // Set mode to message.filter.
         _mode = message.filter;
         // Set gain to message.gain.
         _gain = message.gain;
         // Test the condition message.errorCode != 0.
-        if (message.errorCode != 0) {
-          // Set error Text to 'Server error ${message.errorCode}'.
-          _errorText = 'Server error ${message.errorCode}';
-        }
+        _errorText = message.errorCode == 0 ? null : 'Server error ${message.errorCode}';
 
         // Leave this function; any local scoped locks are released.
         return;
@@ -366,32 +352,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  // AcceptedPending is only an acknowledgement; keep waiting for the final result.
-  // Keep pending commands pending until a final server result arrives.
+  // Every command has one final result. An error code of zero means success.
   void _handleCommandResult(CommandResultMessage message) {
-    // Test the condition _pendingCommand != message.command.
     if (_pendingCommand != message.command) {
-      // Set error Text to 'Unexpected command response'.
       _errorText = 'Unexpected command response';
-      // Leave this function; any local scoped locks are released.
       return;
     }
-    // Test the condition message.outcome == CommandOutcome.acceptedPending.
-    if (message.outcome == CommandOutcome.acceptedPending) {
-      // Leave this function; any local scoped locks are released.
-      return;
-    }
-    // Set pending Command to null.
     _pendingCommand = null;
-    // Test the condition message.outcome == CommandOutcome.rejected ||.
-    if (message.outcome == CommandOutcome.rejected || message.outcome == CommandOutcome.failed) {
-      _errorText =
-          'Command ${message.command.name} failed (code ${message.detail})';
-      // Leave this function; any local scoped locks are released.
-      return;
+    if (message.errorCode != 0) {
+      _errorText = 'Command ${message.command.name} failed (code ${message.errorCode})';
     }
-    // Set error Text to null.
-    _errorText = null;
   }
 
   // Called inside setState after a complete Data frame has been decoded.
@@ -500,6 +470,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!_connected && _reconnectTimer != null) return;
     // Set connected to false.
     _connected = false;
+    _audioReady = false;
     // Discard pending commands and stale graph data from the lost connection.
     _pendingCommand = null;
     _gainPreview = null;
@@ -744,7 +715,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Text('Transport: ${_transport.name.toUpperCase()}'),
+            Text('Audio: ${_audioReady ? 'LIVE' : 'NOT READY'}'),
             const SizedBox(height: 16),
             const Text('DSP Filter Mode', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),),
             const SizedBox(height: 12),

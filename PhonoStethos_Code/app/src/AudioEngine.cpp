@@ -57,20 +57,17 @@
 // Bring standard library identifiers into the current scope
 using namespace std;
 
-// Construct AudioEngine with configuration, DSP, atomics, queues, and ring buffers
+// Construct AudioEngine with configuration, DSP, atomics and queues
 // Options, DSP processor, filter mode, and gain
 // Control message queue and telemetry queue
 // Mutex protecting shared mode/gain configuration
-// Ring buffer for recorded samples
-// Ring buffer for playback samples
-// Atomic counter for dropped telemetry packets
 // ==================== CONSTRUCTOR AND DESTRUCTOR ====================
 AudioEngine::AudioEngine(const Options& options, DspProcessor& dsp, atomic<unsigned>& mode,
     atomic<unsigned>& gain, atomic<unsigned>& error_code, CommandQueue& messages,
-    DataQueue& telemetry, pthread_mutex_t& configuration_mutex, atomic<uint32_t>& dropped_telemetry)
+    DataQueue& telemetry, pthread_mutex_t& configuration_mutex)
     : options_(options), mode_(mode), gain_(gain), error_code_(error_code), messages_(messages),
       telemetry_(telemetry), configuration_mutex_(configuration_mutex),
-      dropped_telemetry_(dropped_telemetry), dsp_(dsp) {
+      dsp_(dsp) {
     if (pthread_mutex_init(&capture_mutex_, nullptr) != 0) std::exit(EXIT_FAILURE);
 }
 
@@ -735,8 +732,7 @@ void AudioEngine::publish_visualization(const int16_t* output, snd_pcm_sframes_t
         telemetry.fft_magnitudes = magnitudes;
         // QUEUE SEND: telemetry_ is SystemController::data_queue_. Network takes
         // the latest snapshot; if busy/disconnected, this visualization is skipped.
-        // Count a skipped snapshot.
-        if (!telemetry_.enqueue(telemetry)) dropped_telemetry_.fetch_add(1);
+        telemetry_.enqueue(telemetry);
     }
 }
 

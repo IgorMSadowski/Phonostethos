@@ -200,15 +200,10 @@ bool NetworkManager::receiveCommand(CommandPacket& command) {
 
 // Serialize a waveform/FFT snapshot and send its complete frame.
 bool NetworkManager::sendData(const DataPacket& packet) {
-    return send_all(client_fd_, make_data_packet(packet.waveform, packet.fft_magnitudes));
-}
-
-// Main may call this method: queue the frame rather than writing from Main.
-// Serialize capability flags and enqueue a control reply for Network.
-bool NetworkManager::sendStatus(const StatusPacket& status) {
-    // Queue the serialized reply for Network.
-    queue_control(make_status_packet(status));
-    return true;
+    vector<uint8_t> frame = make_data_packet(packet.waveform, packet.fft_magnitudes);
+    // An empty frame means the visualization is invalid: skip it and keep the client connected.
+    if (frame.empty()) return true;
+    return send_all(client_fd_, frame);
 }
 
 void NetworkManager::queue_control(vector<uint8_t> frame) {
@@ -422,18 +417,7 @@ bool NetworkManager::send_next_frame(int socket_fd) {
         DataPacket packet;
         // telemetry_ aliases SystemController::data_queue_: one latest snapshot.
         if (telemetry_.dequeue(packet)) {
-            // Catch failures from the operations in this block.
-            try {
-                return sendData(packet);
-            // Handle the stated exception instead of continuing with an invalid result.
-            } catch (const exception& error) {
-                cerr << "Cannot serialize telemetry: " << error.what() << '\n';
-                // Send the network event to Main through CommandQueue.
-                post_network_event(
-                    WorkerResultCode::NETWORK_FAILED,
-                    static_cast<uint8_t>(Error::ProtocolError));
-                return false;
-            }
+            return sendData(packet);
         }
     }
     // Nothing waiting to send is also a normal iteration.

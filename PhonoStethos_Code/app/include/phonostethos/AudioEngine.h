@@ -53,7 +53,7 @@ public:
     // Connect AudioDSP to shared configuration, queues, buffers and DSP.
     AudioEngine(const Options& options, DspProcessor& dsp, atomic<unsigned>& mode,
                 atomic<unsigned>& gain, atomic<unsigned>& error_code, CommandQueue& messages,
-                DataQueue& telemetry, pthread_mutex_t& configuration_mutex, atomic<uint32_t>& dropped_telemetry);
+                DataQueue& telemetry, pthread_mutex_t& configuration_mutex);
     // Stop AudioDSP and release its resources.
     ~AudioEngine();
 
@@ -80,7 +80,7 @@ private:
     atomic<unsigned>& mode_;
     // Selected gain CODE, not necessarily the numeric multiplier; convert 101/102/103 before DSP.
     atomic<unsigned>& gain_;
-    // Current protocol error value sent in server status/state.
+    // Current protocol error value sent in server State.
     atomic<unsigned>& error_code_;
     // QUEUE REFERENCES: these refer to the same objects owned by SystemController.
     // A reference (&) shares an existing object; it does not create another queue.
@@ -93,7 +93,6 @@ private:
     // Protect the mode/gain pair while Main publishes and AudioDSP copies it.
     pthread_mutex_t& configuration_mutex_;
     // Count visualization updates skipped when the channel is busy or disconnected.
-    atomic<uint32_t>& dropped_telemetry_;
     // DSP processor owned by Main, invoked by the audio worker
     DspProcessor& dsp_;
     // Indicates whether ALSA setup succeeded and audio loop is active

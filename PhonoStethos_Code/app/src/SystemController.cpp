@@ -8,7 +8,7 @@
 using namespace std;
 SystemController::SystemController(const Options& options)
     : led_driver_(options.led_device),
-      audio_(options, dsp_processor_, mode_, gain_, error_code_, command_queue_, data_queue_, configuration_mutex_, dropped_telemetry_),
+      audio_(options, dsp_processor_, mode_, gain_, error_code_, command_queue_, data_queue_, configuration_mutex_),
       network_(options, command_queue_, data_queue_) {
     if (pthread_mutex_init(&configuration_mutex_, nullptr) != 0) exit(EXIT_FAILURE);
 }
@@ -82,7 +82,7 @@ void SystemController::processMessage(const MainMessage& message) {
 }
 void SystemController::processCommand(const CommandPacket& request) {
     if (!valid_command_value(request)) {
-        publish_command_result(request.cmd_type, Result::Rejected, static_cast<uint8_t>(Error::InvalidArgument));
+        publish_command_result(request.cmd_type, Error::InvalidArgument);
         return;
     }
     switch (request.cmd_type) {
@@ -119,7 +119,7 @@ void SystemController::setMode(FilterMode mode) {
     // Queue the updated state for Network.
     broadcastStatus();
     // Queue the command acknowledgement for the GUI.
-    publish_command_result(command, Result::Completed, 0);
+    publish_command_result(command, Error::None);
 }
 
 // Publish a validated gain code; AudioDSP converts it to a multiplier.
@@ -137,7 +137,7 @@ void SystemController::setGain(int gain) {
     // Queue the updated state for Network.
     broadcastStatus();
     // Queue the command acknowledgement for the GUI.
-    publish_command_result(command, Result::Completed, 0);
+    publish_command_result(command, Error::None);
 }
 
 void SystemController::stop() {
@@ -148,20 +148,16 @@ void SystemController::stop() {
     led_driver_.writeByte(0);
 }
 void SystemController::broadcastStatus() {
-    StatusPacket status;
-    status.error_code = static_cast<uint8_t>(error_code_.load());
-    if (!status.error_code && led_error_.load()) status.error_code = static_cast<uint8_t>(Error::LedDriverError);
-    network_.sendStatus(status);
     State state;
-    state.transport = audio_ready_.load() ? Transport::Live : Transport::AudioError;
+    state.audio_ready = audio_ready_.load();
     state.filter = static_cast<uint8_t>(mode_.load());
     state.gain = static_cast<uint8_t>(gain_.load());
-    state.error_code = status.error_code;
-    state.dropped_telemetry = dropped_telemetry_.load();
+    state.error_code = static_cast<uint8_t>(error_code_.load());
+    if (!state.error_code && led_error_.load()) state.error_code = LedDriverError;
     network_.queue_control(make_state_packet(state));
 }
-void SystemController::publish_command_result(CommandType command, Result result, uint32_t detail) {
-    network_.queue_control(make_command_result_packet({command, result, detail}));
+void SystemController::publish_command_result(CommandType command, uint8_t error_code) {
+    network_.queue_control(make_command_result_packet({command, error_code}));
 }
 void SystemController::update_leds() {
     const uint8_t masks[] = {0x04, 0x01, 0x02};

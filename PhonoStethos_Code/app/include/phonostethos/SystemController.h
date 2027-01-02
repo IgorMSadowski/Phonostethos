@@ -18,7 +18,6 @@ public:
 private:
     atomic<unsigned> mode_{0}, gain_{1}, error_code_{0};
     atomic<bool> led_error_{false}, audio_ready_{false}, audio_init_complete_{false};
-    atomic<uint32_t> dropped_telemetry_{0};
     pthread_mutex_t configuration_mutex_{};
     CommandQueue command_queue_;
     DataQueue data_queue_;
@@ -28,7 +27,7 @@ private:
     NetworkManager network_;
     bool initialized_ = false, stopping_ = false;
     void processMessage(const MainMessage& message);
-    void publish_command_result(CommandType command, Result result, uint32_t detail);
+    void publish_command_result(CommandType command, uint8_t error_code);
     void update_leds();
     void set_error(uint8_t error);
     void set_main_thread_policy();

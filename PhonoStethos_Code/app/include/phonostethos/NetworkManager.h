@@ -56,8 +56,6 @@ public:
     bool receiveCommand(CommandPacket& command);
     // Serialize a waveform/FFT snapshot and send its complete frame.
     bool sendData(const DataPacket& packet);
-    // Serialize capability flags and enqueue a control reply for Network.
-    bool sendStatus(const StatusPacket& status);
 
     // Main queues control frames; only th_Network writes the socket.
     // Queue the serialized reply for Network.

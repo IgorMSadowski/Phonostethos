@@ -259,7 +259,7 @@ private:
 };
 
 // ================= QUEUE: Main -> Network ====================
-// ControlReplyQueue stores already serialized StatusPacket, State, CommandResult and
+// ControlReplyQueue stores already serialized State, CommandResult and
 // from the FRONT, preserving FIFO order. The mutex protects that container.
 // Network polls it in send_next_frame(); this queue has no condition variable.
 // The queue stores bytes; only Network sends those bytes through the TCP socket.
