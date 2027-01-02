@@ -9,7 +9,7 @@
 using namespace std;
 SystemController::SystemController(const Options& options)
     : led_driver_(options.led_device),
-      audio_(options, dsp_processor_, mode_, gain_, error_code_, command_queue_, data_queue_, configuration_mutex_),
+      audio_(options, dsp_processor_, mode_, gain_, command_queue_, data_queue_, configuration_mutex_),
       network_(options, command_queue_, data_queue_) {
     if (pthread_mutex_init(&configuration_mutex_, nullptr) != 0) exit(EXIT_FAILURE);
 }
