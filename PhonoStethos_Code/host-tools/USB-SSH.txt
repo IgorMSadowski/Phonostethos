@@ -1,0 +1,48 @@
+PHONOSTETHOS - USB ETHERNET / SSH
+
+Raspberry Pi hostname: kalam
+
+USB-C virtual Ethernet:
+  Raspberry Pi (usb0): 10.42.0.3/24
+  Laptop (enx020000000001): 10.42.0.10/24
+  SSH: TCP 22
+  PhonoStethos: TCP 8080
+
+Raspberry Pi
+------------
+config.txt enables dtoverlay=dwc2.
+S11gadget loads g_ether with fixed MAC addresses:
+
+modprobe g_ether dev_addr=02:00:00:00:00:03 host_addr=02:00:00:00:00:01
+
+The host MAC creates the predictable laptop interface enx020000000001.
+The fixed name allows NetworkManager to reuse the same network profile.
+S11gadget waits for usb0 to exist and runs ifup usb0.
+The Pi gets 10.42.0.3/24 from /etc/network/interfaces.
+
+Laptop (one-time setup)
+-----------------------
+Create a NetworkManager connection with the matching interface name:
+
+sudo nmcli connection add type ethernet ifname enx020000000001 con-name phonostethos-usb ipv4.method manual ipv4.addresses 10.42.0.10/24 ipv4.routes "10.42.0.3/32" ipv6.method ignore connection.autoconnect yes
+
+Add these entries to /etc/hosts if absent:
+
+10.42.0.2   kalam
+10.42.0.3   paran
+
+These are the laptop aliases. The Pi itself is named kalam in Buildroot.
+The name paran points to its USB interface; kalam points to its RJ45 interface.
+
+Check and connect
+-----------------
+nmcli connection show phonostethos-usb
+ip addr show enx020000000001
+ping -c 3 paran
+ssh root@paran
+
+The SSH server is OpenSSH. The client stores the verified server identity
+in ~/.ssh/known_hosts. Root authentication uses the Pi's configured credentials.
+
+The profile and aliases already exist on this laptop. Recreate them only
+when setting up a new laptop. No physical Pi was connected during this review.

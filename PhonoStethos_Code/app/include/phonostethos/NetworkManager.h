@@ -90,7 +90,7 @@ private:
 
     int client_fd_ = -1;
 
-    array<uint8_t, phono::protocol::kCommandBytes> command_bytes_{};
+    array<uint8_t, phono::protocol::COMMAND_BYTES> command_bytes_{};
     // Track the transfer progress.
     size_t bytes_received_ = 0;
 

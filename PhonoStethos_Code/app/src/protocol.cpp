@@ -116,7 +116,7 @@ void append_float_be(vector<uint8_t>& out, float value) {
 vector<uint8_t> make_command_packet(CommandPacket command) {
     vector<uint8_t> packet;
 
-    packet.reserve(kCommandBytes);
+    packet.reserve(COMMAND_BYTES);
     // Append the item.
     packet.push_back(static_cast<uint8_t>(command.cmd_type));
     // Append a 32-bit value in network byte order.
@@ -126,7 +126,7 @@ vector<uint8_t> make_command_packet(CommandPacket command) {
 
 // Decode a five-byte command and validate its command type.
 bool decode_command(const uint8_t* bytes, size_t size, CommandPacket& command) {
-    if (size != kCommandBytes || bytes[0] < 1 || bytes[0] > 2) return false;
+    if (size != COMMAND_BYTES || bytes[0] < 1 || bytes[0] > 2) return false;
 
     command.cmd_type = static_cast<CommandType>(bytes[0]);
 
@@ -170,14 +170,14 @@ bool valid_command_value(const CommandPacket& command) {
 
 // Frames sent back to the GUI.
 vector<uint8_t> make_frame(uint8_t type, const vector<uint8_t>& payload) {
-    if (type == kStatus || payload.size() > kMaxPayloadBytes) {
+    if (type == STATUS || payload.size() > MAX_PAYLOAD_BYTES) {
         // Reject invalid input.
         throw invalid_argument("invalid length-prefixed frame");
     }
 
     vector<uint8_t> packet;
 
-    packet.reserve(kHeaderBytes + payload.size());
+    packet.reserve(HEADER_BYTES + payload.size());
     // Append the item.
     packet.push_back(type);
     // Append a 32-bit value in network byte order.
@@ -188,16 +188,16 @@ vector<uint8_t> make_frame(uint8_t type, const vector<uint8_t>& payload) {
 }
 
 vector<uint8_t> make_status_packet(const StatusPacket& status) {
-    return {kStatus, 0, 0, 0, status.error_code};
+    return {STATUS, 0, 0, 0, status.error_code};
 }
 
 // Encode the current system state with its frame header.
 vector<uint8_t> make_state_packet(const State& state) {
     vector<uint8_t> payload;
 
-    payload.reserve(kStatePayloadBytes);
+    payload.reserve(STATE_PAYLOAD_BYTES);
     // Append the item.
-    payload.push_back(kProtocolVersion);
+    payload.push_back(PROTOCOL_VERSION);
     // Append the item.
     payload.push_back(static_cast<uint8_t>(state.transport));
     // Append the item.
@@ -216,14 +216,14 @@ vector<uint8_t> make_state_packet(const State& state) {
     append_u32_be(payload, state.dropped_telemetry);
     // Append a 32-bit value in network byte order.
     append_u32_be(payload, 0);
-    return make_frame(kState, payload);
+    return make_frame(STATE, payload);
 }
 
 // Encode a command outcome and its detail code.
 vector<uint8_t> make_command_result_packet(const CommandResult& result) {
     vector<uint8_t> payload;
 
-    payload.reserve(kCommandResultPayloadBytes);
+    payload.reserve(COMMAND_RESULT_PAYLOAD_BYTES);
     // Append the item.
     payload.push_back(static_cast<uint8_t>(result.command));
     // Append the item.
@@ -232,15 +232,15 @@ vector<uint8_t> make_command_result_packet(const CommandResult& result) {
     append_u16_be(payload, 0);
     // Append a 32-bit value in network byte order.
     append_u32_be(payload, result.detail);
-    return make_frame(kCommandResult, payload);
+    return make_frame(COMMAND_RESULT, payload);
 }
 
 vector<uint8_t> make_data_packet(
-    const array<float, kWaveformSamples>& waveform,
-    const array<float, kSpectrumSamples>& spectrum) {
+    const array<float, WAVEFORM_SAMPLES>& waveform,
+    const array<float, SPECTRUM_SAMPLES>& spectrum) {
     vector<uint8_t> payload;
 
-    payload.reserve(kDataPayloadBytes);
+    payload.reserve(DATA_PAYLOAD_BYTES);
     for (const auto sample : waveform) {
         if (!isfinite(sample)) {
             // Reject invalid input.
@@ -257,27 +257,27 @@ vector<uint8_t> make_data_packet(
 
         append_float_be(payload, magnitude);
     }
-    return make_frame(kData, payload);
+    return make_frame(DATA, payload);
 }
 
 // Frame validation and decoding.
 bool valid_frame_payload(uint8_t type, size_t length) {
     switch (type) {
-        // Handle kData.
-        case kData: return length == kDataPayloadBytes;
-        // Handle kState.
-        case kState: return length == kStatePayloadBytes;
-        // Handle kCommandResult.
-        case kCommandResult: return length == kCommandResultPayloadBytes;
+        // Handle DATA.
+        case DATA: return length == DATA_PAYLOAD_BYTES;
+        // Handle STATE.
+        case STATE: return length == STATE_PAYLOAD_BYTES;
+        // Handle COMMAND_RESULT.
+        case COMMAND_RESULT: return length == COMMAND_RESULT_PAYLOAD_BYTES;
         // Handle values not matched by an earlier case.
         default: return false;
     }
 }
 
 bool FrameDecoder::append(const uint8_t* bytes, size_t size) {
-    constexpr size_t kMaxBufferedBytes = 1024 * 1024;
+    constexpr size_t MAX_BUFFERED_BYTES = 1024 * 1024;
 
-    if (size > kMaxBufferedBytes || buffer_.size() > kMaxBufferedBytes - size) {
+    if (size > MAX_BUFFERED_BYTES || buffer_.size() > MAX_BUFFERED_BYTES - size) {
         failed_ = true;
         return false;
     }
@@ -292,33 +292,33 @@ bool FrameDecoder::next(Frame& frame) {
 
     const auto type = buffer_[0];
 
-    if (type == kStatus) {
-        if (buffer_.size() < kStatusFrameBytes) return false;
+    if (type == STATUS) {
+        if (buffer_.size() < STATUS_FRAME_BYTES) return false;
 
         frame.type = type;
 
-        frame.payload.assign(buffer_.begin() + 1, buffer_.begin() + kStatusFrameBytes);
+        frame.payload.assign(buffer_.begin() + 1, buffer_.begin() + STATUS_FRAME_BYTES);
 
-        buffer_.erase(buffer_.begin(), buffer_.begin() + kStatusFrameBytes);
+        buffer_.erase(buffer_.begin(), buffer_.begin() + STATUS_FRAME_BYTES);
         return true;
     }
 
-    if (buffer_.size() < kHeaderBytes) return false;
+    if (buffer_.size() < HEADER_BYTES) return false;
 
     const auto length = read_u32_be(buffer_.data() + 1);
 
-    if (length > kMaxPayloadBytes || !valid_frame_payload(type, length)) {
+    if (length > MAX_PAYLOAD_BYTES || !valid_frame_payload(type, length)) {
         failed_ = true;
         return false;
     }
 
-    const auto frame_size = kHeaderBytes + static_cast<size_t>(length);
+    const auto frame_size = HEADER_BYTES + static_cast<size_t>(length);
 
     if (buffer_.size() < frame_size) return false;
 
     frame.type = type;
 
-    frame.payload.assign(buffer_.begin() + kHeaderBytes, buffer_.begin() + frame_size);
+    frame.payload.assign(buffer_.begin() + HEADER_BYTES, buffer_.begin() + frame_size);
 
     buffer_.erase(buffer_.begin(), buffer_.begin() + frame_size);
     return true;
@@ -338,8 +338,8 @@ size_t FrameDecoder::buffered_bytes() const {
 
 // Decoded message contents.
 bool decode_state(const vector<uint8_t>& payload, State& state) {
-    if (payload.size() != kStatePayloadBytes ||
-        payload[0] != kProtocolVersion || (payload[1] != 0 && payload[1] != 5) ||
+    if (payload.size() != STATE_PAYLOAD_BYTES ||
+        payload[0] != PROTOCOL_VERSION || (payload[1] != 0 && payload[1] != 5) ||
         payload[2] > 2 || !valid_gain_code(payload[3]) ||
         payload[4] != 0 || payload[5] > 19 ||
         read_u16_be(payload.data() + 6) != 0) {
@@ -363,7 +363,7 @@ bool decode_state(const vector<uint8_t>& payload, State& state) {
 
 // Decode and validate a command outcome payload.
 bool decode_command_result(const vector<uint8_t>& payload, CommandResult& result) {
-    if (payload.size() != kCommandResultPayloadBytes ||
+    if (payload.size() != COMMAND_RESULT_PAYLOAD_BYTES ||
         payload[0] < 1 || payload[0] > 2 || payload[1] > 3 ||
         read_u16_be(payload.data() + 2) != 0) {
         return false;

@@ -7,7 +7,7 @@
 #include <cstdio>                      // printf
 
 const int RATE = 8000;
-const double PI = 3.14159265358979323846;
+const double PI = 3.141592654;
 
 // Measure the ratio between filtered and original RMS amplitudes.
 double measure(DspProcessor& dsp, FilterMode mode, int frequency) {

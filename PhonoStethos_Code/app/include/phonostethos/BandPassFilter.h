@@ -1,6 +1,6 @@
 #pragma once
 /**
- * BandPassFilter.h - Header-only biquad filter and fourth-order Butterworth bandpass cascade.
+ * BandPassFilter.h - IIR band-pass cascade with fourth-order Butterworth HPF and LPF edges.
  *
  * Connections:
  * DspProcessor configures the filter from the selected mode and processes live samples.
@@ -14,7 +14,7 @@
  * - BandPassFilter::process(), reset(): run the cascade and clear its filter state.
  */
 
-// Trigonometry, square roots, logarithms and finite-value checks.
+// sin() and cos() for the digital filter coefficients.
 #include <cmath>
 
 // Filter design references and their role in this implementation:
@@ -22,93 +22,76 @@
 // Robert Bristow-Johnson's Audio EQ Cookbook (W3C):
 // https://www.w3.org/TR/audio-eq-cookbook/
 // The equations in configure_high_pass/configure_low_pass come from its HPF/LPF
-// formulas, normalized by a0. C++ calculates the coefficients locally; it does
-// not download coefficients from either website.
+// formulas, normalized by a0. C++ calculates the coefficients locally.
 //
 // EarLevel - Cascading filters / Butterworth Q calculator:
 // https://www.earlevel.com/main/2016/09/29/cascading-filters/
 // Selecting order 4 gives the Q pair used by BUTTERWORTH_Q1 and BUTTERWORTH_Q2.
-// Its derivation gives Q1 = 1/(2*cos(pi/8)) and Q2 = 1/(2*cos(3*pi/8)).
 // We use this pair for the two high-pass sections and again for the two low-pass
 // sections, giving each complete edge a fourth-order Butterworth response.
 //
-// EarLevel - Biquad calculator:
-// https://www.earlevel.com/main/2021/09/02/biquad-calculator-v3/
-// This reference tool can inspect one section's coefficients and response.
-// To reproduce a section, select highpass or lowpass, enter sample rate 8000 Hz,
-// its cutoff in Hz, and its Q1 or Q2 value. Our signal passes through four sections.
-// EarLevel names numerator coefficients a and denominator coefficients b;
-// this code uses the Cookbook convention: numerator b, denominator a.
 
-// Q quality factor controls the damping/resonance of
-// one second-order section around its cutoff. The cutoff itself is specified
-// separately in Hz. A larger Q gives less damping and more peaking in that section.
-// A fourth-order Butterworth edge needs TWO sections with these different Qs.
-// Their combined response is maximally flat in the passband; using Q2 alone
-// would not give the complete Butterworth response. Both HPF and LPF use the pair.
-
-// First section: 1 / (2 * cos(pi / 8)).
+// First section.
 #define BUTTERWORTH_Q1 0.541196100146197
-// Second section: 1 / (2 * cos(3 * pi / 8)).
+// Second section.
 #define BUTTERWORTH_Q2 1.306562964876377
 
 using namespace std;
 
-// One biquad is a second-order IIR filter. It remembers two previous inputs
-// and two previous outputs, so each new sample can be processed immediately.
+// One biquad is a second-order IIR (Infinite Impulse Response) filter.
+// IIR uses feedback from previous outputs; FIR (Finite Impulse Response)
+// normally uses only current and previous inputs. IIR achieves a steep
+// response with few coefficients and a small sample history.
 class BiquadFilter {
 public:
-    // Reject low frequencies below cutoff. All frequencies are specified in Hz.
+    // HPF: attenuate frequencies below cutoff (Hz). Configure one biquad.
     void configure_high_pass(double cutoff, double sample_rate, double q) {
-        // Convert the cutoff from Hz into radians per sample: omega = 2*pi*fc/Fs.
-        // Angular cutoff frequency in radians per sample.
-        const double omega = 2.0 * 3.14159265358979323846 * cutoff / sample_rate;
-        // Cosine term used by the biquad equations.
+        // Cookbook: omega = 2*pi*cutoff/sample_rate, in radians per sample.
+        // Pi is rounded to nine decimal places.
+        const double omega = 2.0 * 3.141592654 * cutoff / sample_rate;
+        // Calculate cos(omega) once and reuse it in the coefficients.
         const double cosine = cos(omega);
-        // Damping term determined by the Q factor.
+        // Cookbook: alpha = sin(omega)/(2*Q); Q controls damping.
         const double alpha = sin(omega) / (2.0 * q);
-        // Leading denominator coefficient used for normalization.
+        // Cookbook: a0 = 1 + alpha. Divide all coefficients by a0 so a0 becomes 1.
         const double a0 = 1.0 + alpha;
-        // Cookbook HPF: b0 = (1+cos)/2; b1 = -(1+cos), before normalization.
-        // Normalized b0 filter coefficient.
+        // HPF: b0 = (1 + cos(omega))/2; store b0/a0.
         b0_ = (1.0 + cosine) / (2.0 * a0);
-        // Normalized b1 filter coefficient.
+        // HPF: b1 = -(1 + cos(omega)); store b1/a0.
         b1_ = -(1.0 + cosine) / a0;
-        // Normalize the remaining coefficients by a0 so process() needs no division.
-        // Normalized b2 filter coefficient.
+        // b2 equals b0, including normalization.
         b2_ = b0_;
-        // Normalized a1 filter coefficient.
+        // Cookbook: a1 = -2*cos(omega); store a1/a0.
         a1_ = -2.0 * cosine / a0;
-        // Normalized a2 filter coefficient.
+        // Cookbook: a2 = 1 - alpha; store a2/a0.
         a2_ = (1.0 - alpha) / a0;
     }
 
     // Reject high frequencies above cutoff.
     void configure_low_pass(double cutoff, double sample_rate, double q) {
-        // Convert the cutoff from Hz into radians per sample: omega = 2*pi*fc/Fs.
-        // Angular cutoff frequency in radians per sample.
-        const double omega = 2.0 * 3.14159265358979323846 * cutoff / sample_rate;
-        // Cosine term used by the biquad equations.
+        // Cookbook: omega = 2*pi*cutoff/sample_rate, in radians per sample.
+        // Pi is rounded to nine decimal places.
+        const double omega = 2.0 * 3.141592654 * cutoff / sample_rate;
+        // Calculate cos(omega) once and reuse it in the coefficients.
         const double cosine = cos(omega);
-        // Damping term determined by the Q factor.
+        // Cookbook: alpha = sin(omega)/(2*Q); Q controls damping.
         const double alpha = sin(omega) / (2.0 * q);
-        // Leading denominator coefficient used for normalization.
+        // Cookbook: a0 = 1 + alpha. Divide all coefficients by a0 so a0 becomes 1.
         const double a0 = 1.0 + alpha;
         // Cookbook LPF: b0 = (1-cos)/2; b1 = 1-cos, before normalization.
         // Normalized b0 filter coefficient.
         b0_ = (1.0 - cosine) / (2.0 * a0);
         // Normalized b1 filter coefficient.
         b1_ = (1.0 - cosine) / a0;
-        // Normalize the remaining coefficients by a0 so process() needs no division.
-        // Normalized b2 filter coefficient.
+        // b2 equals b0, including normalization.
         b2_ = b0_;
-        // Normalized a1 filter coefficient.
+        // Cookbook: a1 = -2*cos(omega); store a1/a0.
         a1_ = -2.0 * cosine / a0;
-        // Normalized a2 filter coefficient.
+        // Cookbook: a2 = 1 - alpha; store a2/a0.
         a2_ = (1.0 - alpha) / a0;
     }
 
-    // Reset filter or FFT history for the next stream.
+    // Clear the filter sample history.
     void reset() {
         // Forget the previous signal, for example after changing filter mode.
         // Clear the previous input.
@@ -121,39 +104,30 @@ public:
         y2_ = 0.0;
     }
 
-    // Apply the normalized biquad recurrence to one sample.
-    double process(double input) {
-        // Cookbook Direct Form I difference equation:
-        // y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2]
-        // - a1*y[n-1] - a2*y[n-2].
-        // The coefficients already include division by a0 during configuration.
-        // Calculate the output with the normalized difference equation.
-        const double output = b0_ * input + b1_ * x1_ + b2_ * x2_ -
-
-                              a1_ * y1_ - a2_ * y2_;
-        // Shift the saved samples: the current sample becomes the previous one.
-        // Shift the previous input back one sample.
+    // x is the current input x[n]; y is the filtered output y[n].
+    double process(double x) {
+        // Cookbook: y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] - a2*y[n-2]. All coefficients are already normalized.
+        const double y = b0_ * x + b1_ * x1_ + b2_ * x2_ - a1_ * y1_ - a2_ * y2_;
+        // Shift the input history (the old x1 becomes x2).
         x2_ = x1_;
-        // Remember the current input.
-        x1_ = input;
-        // Shift the previous output back one sample.
+        x1_ = x;
+        // Shift the output history (the old y1 becomes y2).
         y2_ = y1_;
-        // Remember the current output.
-        y1_ = output;
-        return output;
+        y1_ = y;
+        // Return y[n] to the next filter section.
+        return y;
     }
 
 private:
     // Feedforward coefficients multiply the current and previous input samples.
+    // b0 initially equals 1.0 so that if process() is called before configure(), the filter passes the input unchanged. y = 1 * x = x.
     double b0_ = 1.0;
-
     double b1_ = 0.0;
-
     double b2_ = 0.0;
     // Feedback coefficients multiply previous outputs (subtracted in process()).
     double a1_ = 0.0;
-
     double a2_ = 0.0;
+
     // x1/x2: inputs from one/two samples ago; y1/y2: corresponding past outputs.
     double x1_ = 0.0;
 
@@ -168,7 +142,7 @@ private:
 // Each edge is fourth order; the complete cascade contains four biquads.
 class BandPassFilter {
 public:
-    // Configure both fourth-order filter edges using the two Butterworth Q values.
+    // Configure four independent BiquadFilter instances (each has its own history).
     void configure(double low, double high, double sample_rate) {
         // low is the lower cutoff; high is the upper cutoff, both in Hz.
         // Use the Butterworth Q pair defined above for both filter edges.
@@ -181,11 +155,11 @@ public:
 
         low_pass_second_.configure_low_pass(high, sample_rate, BUTTERWORTH_Q2);
         // Start all four sections with an empty history after reconfiguration.
-        // Reset filter or FFT history for the next stream.
+        // Clear the filter sample history.
         reset();
     }
 
-    // Reset filter or FFT history for the next stream.
+    // Clear the filter sample history.
     void reset() {
         high_pass_.reset();
 
@@ -196,7 +170,7 @@ public:
         low_pass_second_.reset();
     }
 
-    // Pass one sample through the four filter sections.
+    // Pass one sample through the four filter sections, one output into the next input.
     double process(double input) {
         // Process one sample through all four sections, using the same order
         // as the signal path above. Each section maintains its own history.
@@ -211,8 +185,12 @@ public:
     }
 
 private:
+    // First high-pass biquad: lower cutoff, BUTTERWORTH_Q1.
     BiquadFilter high_pass_;
+    // First low-pass biquad: upper cutoff, BUTTERWORTH_Q1.
     BiquadFilter low_pass_;
+    // Second high-pass biquad: same lower cutoff, BUTTERWORTH_Q2.
     BiquadFilter high_pass_second_;
+    // Second low-pass biquad: same upper cutoff, BUTTERWORTH_Q2.
     BiquadFilter low_pass_second_;
 };

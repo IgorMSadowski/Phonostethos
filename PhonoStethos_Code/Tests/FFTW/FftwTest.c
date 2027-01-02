@@ -8,7 +8,7 @@
 
 #define N 1024
 #define RATE 8000
-#define PI 3.14159265358979323846
+#define PI 3.141592654
 
 int main(void) {
     float input[N];

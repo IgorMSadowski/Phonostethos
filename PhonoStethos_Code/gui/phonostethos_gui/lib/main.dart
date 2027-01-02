@@ -196,8 +196,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final _spectrumClock = Stopwatch();
   // Initialize last Spectrum Us to 0.
   int _lastSpectrumUs = 0;
-  // Initialize spectrum to const [FlSpot(0, -120)].
-  List<FlSpot> _spectrum = const [FlSpot(0, -120)];
+  // Placeholder below the visible dBFS range at the first positive-frequency bin.
+  List<FlSpot> _spectrum = const [FlSpot(7.8125, -120)];
 
   // Implement the callback defined by the Flutter base class.
   @override
@@ -439,16 +439,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _spectrum = [];
     // Set spectrum Peaks to [].
     _spectrumPeaks = [];
-    // Visit the specified items/indexes in order.
-    for (int i = 0; i < visibleBins; i++) {
-      // Initialize frequency to i * 8000 / 1024.
+    // Skip bin 0 (DC) only when creating the plotted frequency points.
+    for (int i = 1; i < visibleBins; i++) {
+      // Convert the original FFT bin index to its frequency in Hz.
       double frequency = i * 8000 / 1024;
-      // Initialize peak Db to spectrumDbfs(data.spectrum[i]).
+      // Convert the received magnitude to dBFS.
       double peakDb = spectrumDbfs(data.spectrum[i]);
-      // Test the condition i < previousPeaks.length.
-      if (i < previousPeaks.length) {
-        // Initialize previous Db to previousPeaks[i].y - decayDb.
-        double previousDb = previousPeaks[i].y - decayDb;
+      // The first plotted point is bin 1, so its list index is 0.
+      if (i - 1 < previousPeaks.length) {
+        // Apply decay to the previous peak at the same frequency.
+        double previousDb = previousPeaks[i - 1].y - decayDb;
         // Test the condition previousDb > peakDb. If true, set peak db to previousdb.
         if (previousDb > peakDb) peakDb = previousDb;
       }
@@ -504,7 +504,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _pendingCommand = null;
     _gainPreview = null;
     _waveform = const [FlSpot(0, 0)];
-    _spectrum = const [FlSpot(0, -120)];
+    _spectrum = const [FlSpot(7.8125, -120)];
     _spectrumPower = [];
     _spectrumPeaks = [];
     _socket?.destroy();

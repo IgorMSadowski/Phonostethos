@@ -281,13 +281,13 @@ void AudioEngine::run() {
     post_result(WorkerResultCode::AUDIO_READY, 0);
 
     // Input PCM frame buffer for one period
-    array<int16_t, kPeriodFrames> input{};
+    array<int16_t, PERIOD_FRAMES> input{};
     // Output PCM frame buffer for one period
-    array<int16_t, kPeriodFrames> output{};
+    array<int16_t, PERIOD_FRAMES> output{};
     // Float conversion buffer for input samples
-    array<float, kPeriodFrames> floating_input{};
+    array<float, PERIOD_FRAMES> floating_input{};
     // Bandpass-filtered float sample buffer
-    array<float, kPeriodFrames> filtered{};
+    array<float, PERIOD_FRAMES> filtered{};
     // Current smoothed gain multiplier
     float applied_gain = phono::protocol::gain_multiplier(gain_.load());
     // Run until stop requested or global shutdown
@@ -521,7 +521,7 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
         return err;
     }
     // Desired sample rate in Hz
-    unsigned rate = kSampleRate;
+    unsigned rate = SAMPLE_RATE;
     /*
      * snd_pcm_hw_params_set_rate_near (ALSA):
      * Sets the sample rate closest to `rate` and updates `rate` with the actual rate chosen.
@@ -532,18 +532,18 @@ int AudioEngine::configure_pcm(snd_pcm_t* pcm) {
         return err;
     }
 
-    if (rate != kSampleRate) {
+    if (rate != SAMPLE_RATE) {
         // Reject if exact sample rate could not be matched
         return -EINVAL;
     }
     // Desired period size in frames
-    snd_pcm_uframes_t period = kPeriodFrames;
+    snd_pcm_uframes_t period = PERIOD_FRAMES;
     /*
      * snd_pcm_hw_params_set_period_size_near & set_buffer_size_near (ALSA):
      * Negotiates the period size (interrupt/transfer granularity) and total ring buffer size
      * (set here to 4 periods).
      */
-    // Negotiate period size near kPeriodFrames
+    // Negotiate period size near PERIOD_FRAMES
     if ((err = snd_pcm_hw_params_set_period_size_near(pcm, params, &period, nullptr)) < 0) {
         // Return an error.
         return err;
@@ -684,7 +684,7 @@ void AudioEngine::apply_output_gain(float* filtered, int16_t* output,
     // Convert gain code to float scale
     const float target_gain = phono::protocol::gain_multiplier(gain_code);
     // Number of frames in a 20 ms ramp (1/50 s)
-    constexpr auto ramp_frames = kSampleRate / 50;
+    constexpr auto ramp_frames = SAMPLE_RATE / 50;
     // Clamp ramp length to current block
     const auto ramp_count = min<snd_pcm_sframes_t>(count, ramp_frames);
     // Ramp gain if gain changed
@@ -725,7 +725,7 @@ void AudioEngine::apply_output_gain(float* filtered, int16_t* output,
 
 // Compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
 void AudioEngine::publish_visualization(const int16_t* output, snd_pcm_sframes_t count) {
-    array<float, kFftBins> magnitudes{};
+    array<float, FFT_BINS> magnitudes{};
     // Update FFT window and compute bins
     dsp_.computeFFT(output, magnitudes.data(), static_cast<int>(count));
     // Check if a new FFT frame is ready

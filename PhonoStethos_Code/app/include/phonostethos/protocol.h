@@ -31,34 +31,34 @@
 // Keep these declarations in the project namespace and avoid global name collisions.
 namespace phono::protocol {
 // Wire type 0x01 identifies a waveform/FFT frame.
-constexpr std::uint8_t kData = 0x01;
+constexpr std::uint8_t DATA = 0x01;
 // Wire type 0x02 identifies the fixed five-byte capability frame.
-constexpr std::uint8_t kStatus = 0x02;
+constexpr std::uint8_t STATUS = 0x02;
 // Wire type 0x04 identifies authoritative server state.
-constexpr std::uint8_t kState = 0x04;
+constexpr std::uint8_t STATE = 0x04;
 // Wire type 0x05 identifies a command acknowledgement/result.
-constexpr std::uint8_t kCommandResult = 0x05;
+constexpr std::uint8_t COMMAND_RESULT = 0x05;
 // A framed reply has a one-byte type followed by a four-byte payload length.
-constexpr std::size_t kHeaderBytes = 5;
+constexpr std::size_t HEADER_BYTES = 5;
 // Every GUI command has exactly one type byte and four big-endian argument bytes.
-constexpr std::size_t kCommandBytes = 5;
+constexpr std::size_t COMMAND_BYTES = 5;
 // Number of waveform samples in a telemetry packet.
-constexpr std::size_t kWaveformSamples = 1024;
+constexpr std::size_t WAVEFORM_SAMPLES = 1024;
 // Number of FFT magnitudes in a telemetry packet.
-constexpr std::size_t kSpectrumSamples = 512;
+constexpr std::size_t SPECTRUM_SAMPLES = 512;
 // Waveform and spectrum payload size in bytes.
-constexpr std::size_t kDataPayloadBytes = (kWaveformSamples + kSpectrumSamples) * sizeof(float);
+constexpr std::size_t DATA_PAYLOAD_BYTES = (WAVEFORM_SAMPLES + SPECTRUM_SAMPLES) * sizeof(float);
 // Status is a special fixed five-byte frame with no length field.
-constexpr std::size_t kStatusFrameBytes = 5;
+constexpr std::size_t STATUS_FRAME_BYTES = 5;
 // The versioned State payload contains 20 bytes, excluding its five-byte header.
-constexpr std::size_t kStatePayloadBytes = 20;
+constexpr std::size_t STATE_PAYLOAD_BYTES = 20;
 // CommandResult contains eight payload bytes, excluding framing.
-constexpr std::size_t kCommandResultPayloadBytes = 8;
+constexpr std::size_t COMMAND_RESULT_PAYLOAD_BYTES = 8;
 // Reject an oversized payload before retaining/decoding more data.
-constexpr std::size_t kMaxPayloadBytes = 16384;
+constexpr std::size_t MAX_PAYLOAD_BYTES = 16384;
 // Limit each encoded basename to 128 UTF-8 bytes.
 // State version 1; the GUI rejects unsupported layouts.
-constexpr std::uint8_t kProtocolVersion = 1;
+constexpr std::uint8_t PROTOCOL_VERSION = 1;
 
 // SET_GAIN has an unsigned integer value and State stores the gain in one byte.
 // The original codes 1..20 already mean 1x..20x. They cannot represent 0.5/0.75/0.8.
@@ -205,8 +205,8 @@ std::vector<std::uint8_t> make_command_result_packet(const CommandResult& result
 // Time-domain audio samples.
 // FFT magnitudes.
 std::vector<std::uint8_t> make_data_packet(
-    const std::array<float, kWaveformSamples>& waveform,
-    const std::array<float, kSpectrumSamples>& spectrum);
+    const std::array<float, WAVEFORM_SAMPLES>& waveform,
+    const std::array<float, SPECTRUM_SAMPLES>& spectrum);
 
 // Validate and extract received reply frames.
 // Check the allowed payload length for a frame type.
