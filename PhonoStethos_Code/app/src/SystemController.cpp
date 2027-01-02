@@ -1,6 +1,7 @@
 /** Main thread: handles GUI commands, audio status and LEDs. */
 #include "phonostethos/SystemController.h"
 #include <iostream>
+#include <chrono> // Startup wait deadline.
 #include <cstdlib>
 #include <cstring>
 #include <sys/resource.h>
@@ -50,7 +51,7 @@ bool SystemController::initSystem() {
         // Message to send through CommandQueue.
         MainMessage message;
         // Wait up to 10 ms for a message from a worker or Network.
-        if (command_queue_.dequeue(message, chrono::milliseconds(10))) {
+        if (command_queue_.dequeue(message)) {
             // Route MainMessage by kind to command handling or worker-result handling.
             processMessage(message);
         }
@@ -72,7 +73,7 @@ bool SystemController::initSystem() {
 void SystemController::run() {
     while (running.load()) {
         MainMessage message;
-        if (command_queue_.dequeue(message, chrono::milliseconds(10))) processMessage(message);
+        if (command_queue_.dequeue(message)) processMessage(message);
     }
     stop();
 }

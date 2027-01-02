@@ -102,7 +102,7 @@ bool AudioEngine::initAlsa() {
         error_code_.store(static_cast<unsigned>(Error::MicLost));
         // Report audio initialization failure to Main.
         // Set MicLost error code
-        post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
+        post_result(WorkerResultCode::AUDIO_READY, static_cast<uint8_t>(Error::MicLost));
         // Initialization failed
         return false;
     }
@@ -122,7 +122,7 @@ bool AudioEngine::initAlsa() {
         error_code_.store(static_cast<unsigned>(Error::MicLost));
         // Report audio initialization failure to Main.
         // Set MicLost error code
-        post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
+        post_result(WorkerResultCode::AUDIO_READY, static_cast<uint8_t>(Error::MicLost));
         // Initialization failed
         return false;
     }
@@ -151,7 +151,7 @@ bool AudioEngine::initAlsa() {
         error_code_.store(static_cast<unsigned>(Error::OutputError));
         // Report audio initialization failure to Main.
         // Set OutputError code
-        post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::OutputError));
+        post_result(WorkerResultCode::AUDIO_READY, static_cast<uint8_t>(Error::OutputError));
         // Initialization failed
         return false;
     }
@@ -273,7 +273,7 @@ void AudioEngine::run() {
     // Clear initial error state
     error_code_.store(0);
     // Inform SystemController that audio is ready
-    post_result(WorkerResultCode::AUDIO_READY, 0);
+    post_result(WorkerResultCode::AUDIO_READY);
 
     // Input PCM frame buffer for one period
     array<int16_t, PERIOD_FRAMES> input{};
@@ -307,7 +307,7 @@ void AudioEngine::run() {
                     error_code_.store(static_cast<unsigned>(Error::MicLost));
                     // Notify fatal audio error
                     // MicLost error code
-                    post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::MicLost));
+                    post_result(WorkerResultCode::AUDIO_READY, static_cast<uint8_t>(Error::MicLost));
                     // Request thread termination
                     stop_requested_.store(true);
                     // Break out of capture read loop
@@ -454,14 +454,9 @@ void AudioEngine::set_audio_thread_policy() {
 
 
 
-// Only AudioDSP executes these ALSA transitions, at an audio-block boundary.
-// Apply a control request inside the audio worker
-// Reference to local playback state flag
-
-
 // Enqueue a worker result/error to Main
 // Error code (0 means no error)
-void AudioEngine::post_result(WorkerResultCode code, uint32_t operation_id, uint8_t error) {
+void AudioEngine::post_result(WorkerResultCode code, uint8_t error) {
     // Message structure consumed by SystemController
     MainMessage message;
     // Set the internal message type.
@@ -471,8 +466,6 @@ void AudioEngine::post_result(WorkerResultCode code, uint32_t operation_id, uint
         // Set the internal message type.
         message.kind = MessageKind::WORKER_ERROR;
     }
-    // Set matching operation identifier
-    message.operation_id = operation_id;
     // Set worker result code
     message.result_code = code;
     // Set error code
@@ -480,7 +473,7 @@ void AudioEngine::post_result(WorkerResultCode code, uint32_t operation_id, uint
     // QUEUE SEND: messages_ is Main's command_queue_ shared by reference.
     // Result travels AudioDSP -> CommandQueue; Main runs handleWorkerResult().
     // Queue signals Main; this does not run Main here.
-    messages_.enqueue(move(message));
+    messages_.enqueue(message);
 }
 
 // Configure ALSA hardware and software parameters for a PCM stream
@@ -657,7 +650,7 @@ void AudioEngine::write_output_block(const int16_t* output, snd_pcm_sframes_t co
                 error_code_.store(static_cast<unsigned>(Error::OutputError));
                 // Notify audio output failure
                 // OutputError code
-                post_result(WorkerResultCode::AUDIO_READY, 0, static_cast<uint8_t>(Error::OutputError));
+                post_result(WorkerResultCode::AUDIO_READY, static_cast<uint8_t>(Error::OutputError));
                 // Stop the audio worker after an unrecoverable output error.
                 stop_requested_.store(true);
                 break;

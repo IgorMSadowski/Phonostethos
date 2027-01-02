@@ -124,7 +124,7 @@ private:
     // Pins worker to CPU 1 and attempts SCHED_FIFO real-time priority 80
     void set_audio_thread_policy();
     // Construct a MainMessage and enqueue completion or error through CommandQueue.
-    void post_result(WorkerResultCode code, uint32_t operation_id, uint8_t error = 0);
+    void post_result(WorkerResultCode code, uint8_t error = 0);
     // Compute a new FFT and offer its waveform/spectrum to DataQueue without waiting.
     void publish_visualization(const int16_t* output, snd_pcm_sframes_t count);
     // Static pthread start routine forwarding to AudioEngine::run()

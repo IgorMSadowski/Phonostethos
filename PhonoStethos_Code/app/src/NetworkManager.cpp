@@ -208,7 +208,7 @@ bool NetworkManager::sendData(const DataPacket& packet) {
 
 void NetworkManager::queue_control(vector<uint8_t> frame) {
     // Enqueue the message for the receiving thread.
-    control_replies_.enqueue(move(frame));
+    control_replies_.enqueue(frame);
 }
 
 // Create the worker and keep its pthread handle.
@@ -402,7 +402,7 @@ void NetworkManager::post_network_event(WorkerResultCode code, uint8_t error) {
     message.error_code = error;
     // QUEUE SEND: connection/startup events also go to Main's CommandQueue.
     // Enqueue the message for the receiving thread.
-    messages_.enqueue(move(message));
+    messages_.enqueue(message);
 }
 
 // Complete this frame before receiving the next command or selecting another frame.
