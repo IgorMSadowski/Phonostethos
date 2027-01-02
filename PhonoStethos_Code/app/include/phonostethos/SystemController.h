@@ -10,7 +10,7 @@ public:
     bool initSystem();
     void run();
     void stop();
-    void processCommand(const phono::protocol::CommandPacket& request);
+    void processCommand(const CommandPacket& request);
     void handleWorkerResult(const MainMessage& message);
     void setMode(FilterMode mode);
     void setGain(int gain);
@@ -28,7 +28,7 @@ private:
     NetworkManager network_;
     bool initialized_ = false, stopping_ = false;
     void processMessage(const MainMessage& message);
-    void publish_command_result(phono::protocol::CommandType command, phono::protocol::Result result, uint32_t detail);
+    void publish_command_result(CommandType command, Result result, uint32_t detail);
     void update_leds();
     void set_error(uint8_t error);
     void set_main_thread_policy();

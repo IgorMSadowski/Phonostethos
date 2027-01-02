@@ -100,7 +100,7 @@ bool NetworkManager::startListening() {
         // Send the network event to Main through CommandQueue.
         post_network_event(
             WorkerResultCode::NETWORK_FAILED,
-            static_cast<uint8_t>(phono::protocol::Error::NetworkError));
+            static_cast<uint8_t>(Error::NetworkError));
         return false;
     }
 
@@ -135,7 +135,7 @@ bool NetworkManager::startListening() {
         // Send the network event to Main through CommandQueue.
         post_network_event(
             WorkerResultCode::NETWORK_FAILED,
-            static_cast<uint8_t>(phono::protocol::Error::NetworkError));
+            static_cast<uint8_t>(Error::NetworkError));
         return false;
     }
     /* API: ::bind
@@ -158,7 +158,7 @@ bool NetworkManager::startListening() {
         // Send the network event to Main through CommandQueue.
         post_network_event(
             WorkerResultCode::NETWORK_FAILED,
-            static_cast<uint8_t>(phono::protocol::Error::NetworkError));
+            static_cast<uint8_t>(Error::NetworkError));
         return false;
     }
     return true;
@@ -166,7 +166,7 @@ bool NetworkManager::startListening() {
 
 // TCP has no message boundaries. Keep partial command bytes until all five arrive.
 // Retain partial TCP input until all five command bytes can be decoded.
-bool NetworkManager::receiveCommand(phono::protocol::CommandPacket& command) {
+bool NetworkManager::receiveCommand(CommandPacket& command) {
     /* API: ::recv
      * Documentation: https://man7.org/linux/man-pages/man2/recv.2.html
      * Receive TCP bytes into the remaining command-buffer space. Positive is the number received, zero means peer closure, -1 requires checking errno. TCP may split a five-byte command.
@@ -191,7 +191,7 @@ bool NetworkManager::receiveCommand(phono::protocol::CommandPacket& command) {
     // Update the number of command bytes received.
     bytes_received_ = 0;
 
-    if (!phono::protocol::decode_command(command_bytes_.data(), command_bytes_.size(), command)) {
+    if (!decode_command(command_bytes_.data(), command_bytes_.size(), command)) {
         client_alive_ = false;
         return false;
     }
@@ -200,14 +200,14 @@ bool NetworkManager::receiveCommand(phono::protocol::CommandPacket& command) {
 
 // Serialize a waveform/FFT snapshot and send its complete frame.
 bool NetworkManager::sendData(const DataPacket& packet) {
-    return send_all(client_fd_, phono::protocol::make_data_packet(packet.waveform, packet.fft_magnitudes));
+    return send_all(client_fd_, make_data_packet(packet.waveform, packet.fft_magnitudes));
 }
 
 // Main may call this method: queue the frame rather than writing from Main.
 // Serialize capability flags and enqueue a control reply for Network.
-bool NetworkManager::sendStatus(const phono::protocol::StatusPacket& status) {
+bool NetworkManager::sendStatus(const StatusPacket& status) {
     // Queue the serialized reply for Network.
-    queue_control(phono::protocol::make_status_packet(status));
+    queue_control(make_status_packet(status));
     return true;
 }
 
@@ -234,7 +234,7 @@ void NetworkManager::start() {
         cerr << "Cannot start Network thread: " << strerror(result) << '\n';
         // Send the network event to Main through CommandQueue.
         post_network_event(WorkerResultCode::NETWORK_FAILED,
-            static_cast<uint8_t>(phono::protocol::Error::NetworkError));
+            static_cast<uint8_t>(Error::NetworkError));
         return;
     }
 
@@ -431,7 +431,7 @@ bool NetworkManager::send_next_frame(int socket_fd) {
                 // Send the network event to Main through CommandQueue.
                 post_network_event(
                     WorkerResultCode::NETWORK_FAILED,
-                    static_cast<uint8_t>(phono::protocol::Error::ProtocolError));
+                    static_cast<uint8_t>(Error::ProtocolError));
                 return false;
             }
         }
@@ -542,7 +542,7 @@ void NetworkManager::serve_client(int socket_fd) {
         if (!(event.revents & POLLIN)) continue;
 
         // Decoded GUI command.
-        phono::protocol::CommandPacket command;
+        CommandPacket command;
         // QUEUE SEND: received TCP bytes have become a complete CommandPacket.
         // enqueue wraps it as MessageKind::GUI_COMMAND and signals Main's queue.
         if (receiveCommand(command)) messages_.enqueue(command);

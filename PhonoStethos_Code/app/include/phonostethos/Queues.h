@@ -87,7 +87,7 @@ struct MainMessage {
     // Selects command/result/error interpretation.
     MessageKind kind = MessageKind::GUI_COMMAND;
     // GUI command number and argument.
-    phono::protocol::CommandPacket command{};
+    CommandPacket command{};
     // Matches a worker reply to Main's pending operation.
     uint32_t operation_id = 0;
     // Which worker event occurred.
@@ -136,7 +136,7 @@ public:
 
     // SEND GUI COMMAND: wrap the decoded TCP command as a MainMessage first.
     // Enqueue a message under the queue mutex.
-    bool enqueue(phono::protocol::CommandPacket command) {
+    bool enqueue(CommandPacket command) {
         // Create an internal queue item around the TCP command.
         MainMessage message;
         // Main must interpret the command fields.

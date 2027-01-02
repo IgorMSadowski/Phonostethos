@@ -53,11 +53,11 @@ public:
     // Create, bind and listen on the Raspberry Pi TCP server socket.
     bool startListening();
     // Retain partial TCP input until all five command bytes can be decoded.
-    bool receiveCommand(phono::protocol::CommandPacket& command);
+    bool receiveCommand(CommandPacket& command);
     // Serialize a waveform/FFT snapshot and send its complete frame.
     bool sendData(const DataPacket& packet);
     // Serialize capability flags and enqueue a control reply for Network.
-    bool sendStatus(const phono::protocol::StatusPacket& status);
+    bool sendStatus(const StatusPacket& status);
 
     // Main queues control frames; only th_Network writes the socket.
     // Queue the serialized reply for Network.
@@ -90,7 +90,7 @@ private:
 
     int client_fd_ = -1;
 
-    array<uint8_t, phono::protocol::COMMAND_BYTES> command_bytes_{};
+    array<uint8_t, COMMAND_BYTES> command_bytes_{};
     // Track the transfer progress.
     size_t bytes_received_ = 0;
 

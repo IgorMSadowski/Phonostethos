@@ -7,13 +7,9 @@
  * SystemController uses the command, state and error types.
  * Flutter protocol.dart implements the same packet layouts and gain code mapping.
  *
- * Functions and data:
- * - read_u16_be(), read_u32_be(), append_u16_be(), append_u32_be(): convert network byte order.
- * - read_float_be(), append_float_be(): encode and decode IEEE 754 float values.
- * - make_command_packet(), decode_command(), valid_command_value(): encode and validate commands.
- * - valid_gain_code(), gain_multiplier(): validate and convert gain codes.
- * - make_frame(), make_status_packet(), make_state_packet(): encode server packet formats.
- * - FrameDecoder::append(), next(), failed(), buffered_bytes(): collect and validate stream frames.
+ * - decode_command() and valid_command_value(): read and validate GUI commands.
+ * - gain_multiplier(): obtain the actual amplification factor.
+ * - make_*_packet(): build status, state, command result and audio packets.
  */
 
 // Prevent repeated inclusion of this header.
@@ -25,40 +21,35 @@
 #include <cstddef>
 // Fixed-width integer types for packet fields.
 #include <cstdint>
-#include <string>
+// Variable-length byte arrays for TCP packets.
 #include <vector>
 
-// Keep these declarations in the project namespace and avoid global name collisions.
-namespace phono::protocol {
 // Wire type 0x01 identifies a waveform/FFT frame.
-constexpr std::uint8_t DATA = 0x01;
+const std::uint8_t DATA = 0x01;
 // Wire type 0x02 identifies the fixed five-byte capability frame.
-constexpr std::uint8_t STATUS = 0x02;
+const std::uint8_t STATUS = 0x02;
 // Wire type 0x04 identifies authoritative server state.
-constexpr std::uint8_t STATE = 0x04;
+const std::uint8_t STATE = 0x04;
 // Wire type 0x05 identifies a command acknowledgement/result.
-constexpr std::uint8_t COMMAND_RESULT = 0x05;
+const std::uint8_t COMMAND_RESULT = 0x05;
 // A framed reply has a one-byte type followed by a four-byte payload length.
-constexpr std::size_t HEADER_BYTES = 5;
+const std::size_t HEADER_BYTES = 5;
 // Every GUI command has exactly one type byte and four big-endian argument bytes.
-constexpr std::size_t COMMAND_BYTES = 5;
+const std::size_t COMMAND_BYTES = 5;
 // Number of waveform samples in a telemetry packet.
-constexpr std::size_t WAVEFORM_SAMPLES = 1024;
+const std::size_t WAVEFORM_SAMPLES = 1024;
 // Number of FFT magnitudes in a telemetry packet.
-constexpr std::size_t SPECTRUM_SAMPLES = 512;
+const std::size_t SPECTRUM_SAMPLES = 512;
 // Waveform and spectrum payload size in bytes.
-constexpr std::size_t DATA_PAYLOAD_BYTES = (WAVEFORM_SAMPLES + SPECTRUM_SAMPLES) * sizeof(float);
-// Status is a special fixed five-byte frame with no length field.
-constexpr std::size_t STATUS_FRAME_BYTES = 5;
+const std::size_t DATA_PAYLOAD_BYTES = (WAVEFORM_SAMPLES + SPECTRUM_SAMPLES) * sizeof(float);
 // The versioned State payload contains 20 bytes, excluding its five-byte header.
-constexpr std::size_t STATE_PAYLOAD_BYTES = 20;
+const std::size_t STATE_PAYLOAD_BYTES = 20;
 // CommandResult contains eight payload bytes, excluding framing.
-constexpr std::size_t COMMAND_RESULT_PAYLOAD_BYTES = 8;
+const std::size_t COMMAND_RESULT_PAYLOAD_BYTES = 8;
 // Reject an oversized payload before retaining/decoding more data.
-constexpr std::size_t MAX_PAYLOAD_BYTES = 16384;
-// Limit each encoded basename to 128 UTF-8 bytes.
+const std::size_t MAX_PAYLOAD_BYTES = 16384;
 // State version 1; the GUI rejects unsupported layouts.
-constexpr std::uint8_t PROTOCOL_VERSION = 1;
+const std::uint8_t PROTOCOL_VERSION = 1;
 
 // SET_GAIN has an unsigned integer value and State stores the gain in one byte.
 // The original codes 1..20 already mean 1x..20x. They cannot represent 0.5/0.75/0.8.
@@ -67,14 +58,14 @@ constexpr std::uint8_t PROTOCOL_VERSION = 1;
 // gain_multiplier() below translates them to 0.5f, 0.75f and 0.8f before DSP.
 // The GUI uses the same codes but displays the actual multipliers on the slider.
 // 0.5x volume.
-constexpr std::uint8_t GAIN_HALF = 101;
+const std::uint8_t GAIN_HALF = 101;
 // 0.75x volume.
-constexpr std::uint8_t GAIN_THREE_QUARTERS = 102;
+const std::uint8_t GAIN_THREE_QUARTERS = 102;
 // 0.8x volume.
-constexpr std::uint8_t GAIN_FOUR_FIFTHS = 103;
+const std::uint8_t GAIN_FOUR_FIFTHS = 103;
 
 // Command byte values sent by the GUI.
-enum class CommandType : std::uint8_t {
+enum CommandType : std::uint8_t {
     // Set the selected filter profile.
     SET_MODE = 1,
     // Set the gain code.
@@ -82,15 +73,15 @@ enum class CommandType : std::uint8_t {
 };
 
 // Audio transport state shared with the GUI.
-enum class Transport : std::uint8_t {
+enum Transport : std::uint8_t {
     // Capture and process microphone audio.
     Live = 0,
     // An operation or audio error has left the system in an error state.
-    Error = 5,
+    AudioError = 5,
 };
 
 // Outcomes returned to the GUI for a command.
-enum class Result : std::uint8_t {
+enum Result : std::uint8_t {
     // Command finished successfully.
     Completed = 0,
     // Command accepted; completion will arrive later.
@@ -102,7 +93,7 @@ enum class Result : std::uint8_t {
 };
 
 // Error codes transmitted to the GUI.
-enum class Error : std::uint8_t {
+enum Error : std::uint8_t {
     // No error.
     None = 0,
     // Microphone capture unavailable.
@@ -126,115 +117,47 @@ enum class Error : std::uint8_t {
 };
 
 struct CommandPacket {
+    // Command identifier received from the GUI.
     CommandType cmd_type{};
-
+    // Four-byte command argument.
     std::uint32_t value = 0;
 };
 
 struct StatusPacket {
-
-
-
+    // Current system error (zero means no error).
     std::uint8_t error_code = 0;
 };
 
 struct State {
+    // Current audio state.
     Transport transport = Transport::Live;
-
+    // Selected filter and gain codes.
     std::uint8_t filter = 0;
-
     std::uint8_t gain = 1;
-
-
+    // Current system error.
     std::uint8_t error_code = 0;
-
-
+    // Number of visualization packets discarded before transmission.
     std::uint32_t dropped_telemetry = 0;
-
 };
 
 struct CommandResult {
+    // Command that was processed and its outcome.
     CommandType command{};
-    // Store the API return code.
     Result result = Result::Completed;
-
+    // Additional result information, such as an error code.
     std::uint32_t detail = 0;
 };
 
-struct Frame {
-    std::uint8_t type = 0;
-
-    std::vector<std::uint8_t> payload;
-};
-
-// Big-endian integer and floating-point conversions.
-// Read four bytes in network order.
-std::uint32_t read_u32_be(const std::uint8_t* bytes);
-// Read two bytes in network order.
-std::uint16_t read_u16_be(const std::uint8_t* bytes);
-// Append two bytes in network order.
-void append_u16_be(std::vector<std::uint8_t>& out, std::uint16_t value);
-// Append four bytes in network order.
-void append_u32_be(std::vector<std::uint8_t>& out, std::uint32_t value);
-// Reconstruct a float from its network-order bits.
-float read_float_be(const std::uint8_t* bytes);
-// Append a float's bits in network order.
-void append_float_be(std::vector<std::uint8_t>& out, float value);
-
-// Commands from the GUI and the gain values they use.
-// Encode one five-byte command.
-std::vector<std::uint8_t> make_command_packet(CommandPacket command);
-// Read a complete command.
+// Commands received from the GUI.
 bool decode_command(const std::uint8_t* bytes, std::size_t size, CommandPacket& command);
-// Check that the gain code is supported.
-bool valid_gain_code(std::uint32_t code);
-// Convert a gain code to the multiplier used by AudioDSP.
-float gain_multiplier(std::uint32_t code);
-// Check the argument for the command type.
 bool valid_command_value(const CommandPacket& command);
 
-// Frames sent back to the GUI.
-// Add the type and length header.
-std::vector<std::uint8_t> make_frame(std::uint8_t type, const std::vector<std::uint8_t>& payload);
-// Encode the five-byte status reply.
+// Translate a gain code into the actual volume multiplier.
+bool valid_gain_code(std::uint32_t code);
+float gain_multiplier(std::uint32_t code);
+
+// Packets sent to the GUI.
 std::vector<std::uint8_t> make_status_packet(const StatusPacket& status);
-// Encode the current transport and settings.
 std::vector<std::uint8_t> make_state_packet(const State& state);
-// Encode a command acknowledgement or result.
 std::vector<std::uint8_t> make_command_result_packet(const CommandResult& result);
-// Time-domain audio samples.
-// FFT magnitudes.
-std::vector<std::uint8_t> make_data_packet(
-    const std::array<float, WAVEFORM_SAMPLES>& waveform,
-    const std::array<float, SPECTRUM_SAMPLES>& spectrum);
-
-// Validate and extract received reply frames.
-// Check the allowed payload length for a frame type.
-bool valid_frame_payload(std::uint8_t type, std::size_t length);
-
-// Keep partial TCP frames between reads.
-class FrameDecoder {
-public:
-    // Add a new chunk of received bytes.
-    bool append(const std::uint8_t* bytes, std::size_t size);
-    // Remove and return one complete frame, when available.
-    bool next(Frame& frame);
-    // Report whether a malformed frame stopped decoding.
-    bool failed() const;
-    // Count bytes still waiting to be decoded.
-    std::size_t buffered_bytes() const;
-
-private:
-    // Received bytes that have not yet been consumed.
-    std::vector<std::uint8_t> buffer_;
-    // Remember when the decoder encounters malformed input.
-    bool failed_ = false;
-};
-
-// Decode the payload of an already separated reply frame.
-// Read an unsigned decimal ID without overflow.
-// Read the authoritative server state.
-bool decode_state(const std::vector<std::uint8_t>& payload, State& state);
-// Read the command outcome.
-bool decode_command_result(const std::vector<std::uint8_t>& payload, CommandResult& result);
-}
+std::vector<std::uint8_t> make_data_packet(const std::array<float, WAVEFORM_SAMPLES>& waveform, const std::array<float, SPECTRUM_SAMPLES>& spectrum);

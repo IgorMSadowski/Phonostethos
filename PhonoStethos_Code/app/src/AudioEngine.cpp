@@ -91,7 +91,6 @@ AudioEngine::~AudioEngine() {
 // Open/configure capture and headphones inside the audio worker.
 // Open and configure capture and playback PCM devices
 bool AudioEngine::initAlsa() {
-    using phono::protocol::Error;
     /* API: snd_pcm_open
      * Documentation: https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
      * Open a named ALSA PCM stream. Supply a handle address, device name, capture/playback direction and flags. A negative return is an ALSA error.
@@ -265,7 +264,6 @@ void AudioEngine::stop() {
 
 // Main processing loop for the audio worker thread
 void AudioEngine::run() {
-    using phono::protocol::Error;
     // Set CPU affinity and scheduling policy
     set_audio_thread_policy();
 
@@ -289,7 +287,7 @@ void AudioEngine::run() {
     // Bandpass-filtered float sample buffer
     array<float, PERIOD_FRAMES> filtered{};
     // Current smoothed gain multiplier
-    float applied_gain = phono::protocol::gain_multiplier(gain_.load());
+    float applied_gain = gain_multiplier(gain_.load());
     // Run until stop requested or global shutdown
     while (!stop_requested_.load() && running.load()) {
         // Number of valid frames produced in this iteration
@@ -647,7 +645,6 @@ bool AudioEngine::recover_pcm(snd_pcm_t* pcm, snd_pcm_sframes_t error) {
 
 // Send processed samples to the headphones and report unrecoverable output failure.
 void AudioEngine::write_output_block(const int16_t* output, snd_pcm_sframes_t count) {
-    using phono::protocol::Error;
     // Frames written so far to playback PCM
     snd_pcm_sframes_t written = 0;
     // Loop until all frames are written
@@ -682,7 +679,7 @@ void AudioEngine::apply_output_gain(float* filtered, int16_t* output,
                                     float& applied_gain) {
     // Blend changes over 20 ms so moving the slider cannot jump the waveform.
     // Convert gain code to float scale
-    const float target_gain = phono::protocol::gain_multiplier(gain_code);
+    const float target_gain = gain_multiplier(gain_code);
     // Number of frames in a 20 ms ramp (1/50 s)
     constexpr auto ramp_frames = SAMPLE_RATE / 50;
     // Clamp ramp length to current block

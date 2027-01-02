@@ -6,7 +6,6 @@
 #include <sys/resource.h>
 #include <sched.h>
 using namespace std;
-using namespace phono::protocol;
 SystemController::SystemController(const Options& options)
     : led_driver_(options.led_device),
       audio_(options, dsp_processor_, mode_, gain_, error_code_, command_queue_, data_queue_, configuration_mutex_, dropped_telemetry_),
@@ -36,7 +35,7 @@ bool SystemController::initSystem() {
     if (!dsp_processor_.initialize()) {
         cerr << "Cannot prepare the FFTW plan\n";
         // Store the system error atomically.
-        set_error(static_cast<uint8_t>(phono::protocol::Error::DspError));
+        set_error(static_cast<uint8_t>(Error::DspError));
         return false;
     }
     // Check whether the audio thread started.
@@ -60,7 +59,7 @@ bool SystemController::initSystem() {
     if (!audio_init_complete_.load()) {
         cerr << "Audio initialization did not complete before timeout\n";
         // Store the system error atomically.
-        set_error(static_cast<uint8_t>(phono::protocol::Error::MicLost));
+        set_error(static_cast<uint8_t>(Error::MicLost));
     }
     // Start the TCP server thread.
     network_.start();
@@ -106,7 +105,6 @@ void SystemController::handleWorkerResult(const MainMessage& message) {
     }
 }
 void SystemController::setMode(FilterMode mode) {
-    using namespace phono::protocol;
 
     const auto command = CommandType::SET_MODE;
     // Keep the variables in this block local.
@@ -126,7 +124,6 @@ void SystemController::setMode(FilterMode mode) {
 
 // Publish a validated gain code; AudioDSP converts it to a multiplier.
 void SystemController::setGain(int gain) {
-    using namespace phono::protocol;
 
     const auto command = CommandType::SET_GAIN;
     // Keep the variables in this block local.
@@ -156,7 +153,7 @@ void SystemController::broadcastStatus() {
     if (!status.error_code && led_error_.load()) status.error_code = static_cast<uint8_t>(Error::LedDriverError);
     network_.sendStatus(status);
     State state;
-    state.transport = audio_ready_.load() ? Transport::Live : Transport::Error;
+    state.transport = audio_ready_.load() ? Transport::Live : Transport::AudioError;
     state.filter = static_cast<uint8_t>(mode_.load());
     state.gain = static_cast<uint8_t>(gain_.load());
     state.error_code = status.error_code;
